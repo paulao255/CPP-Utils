@@ -16,8 +16,6 @@ Compatible with:
 
 **Miniaudio (audio library) created by: @mackron (David Reid or Mackron)**.
 
-**Volk (Vulkan dynamic loader) created by: @zeux (Arseny Kapoulkine or Zeux)**.
-
 **Vulkan (A low level graphics and compute API) created by: @KhronosGroup (The Khronos Group)**.
 
 **LibPNG (Portable Network Graphics library) created by: Cosmin Truta (Cosmin Truta)**.
