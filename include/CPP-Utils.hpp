@@ -5,68 +5,16 @@
 #ifndef CPP_UTILS_CPP_UTILS_HPP
 #define CPP_UTILS_CPP_UTILS_HPP
 
-/*****************************************/
-/* If is not in C++23^ make fatal error: */
-/*****************************************/
+/************************************************/
+/* Import Error-Utils for macros and error API: */
+/************************************************/
 
-#ifndef __cplusplus
-#error "FATAL ERROR: !__cplusplus (Not a C++ compiler)."
-#endif
-
-#if __cplusplus < 202302L
-#error "FATAL ERROR: __cplusplus < 202302L (Not a C++23 compiler)"
-#endif
-
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
-
-#if !defined(_WIN32) && \
-		!defined(_WIN64) && \
-		!defined(__linux__) && \
-		!defined(__ANDROID__) && \
-		!defined(TARGET_OS_OSX) && \
-		!defined(TARGET_OS_IOS)
-#error "FATAL ERROR: Unknown platform"
-#endif
-
-/**********************************************/
-/* Activate __USE_MINGW_ANSI_STDIO for MinGW: */
-/**********************************************/
-
-#if defined(__MINGW32__) && !defined(__USE_MINGW_ANSI_STDIO)
-#define __USE_MINGW_ANSI_STDIO 1
-#endif
-
-/**********************************************************/
-/* Activate _DEFAULT_SOURCE for Linux, Android and Apple: */
-/**********************************************************/
-
-#if (defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)) && !defined(_DEFAULT_SOURCE)
-#define _DEFAULT_SOURCE
-#endif
-
-#ifdef CPP_UTILS_API
-#error "FATAL ERROR: CPP_UTILS_API already defined."
-#else
-#if defined(_WIN32) || defined(_WIN64)
-#define CPP_UTILS_API __declspec(dllexport)
-#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
-#define CPP_UTILS_API __attribute__((visibility("default")))
-#endif
-#endif
-
-#ifdef CPP_UTILS_REPORT_ERROR
-#error "FATAL ERROR: CPP_UTILS_REPORT_ERROR already defined."
-#else
-#define CPP_UTILS_REPORT_ERROR(error_string) CPP_Utils::CPP_Utils::report_error(error_string, __FILE__, (std::int64_t)__LINE__)
-#endif
+#include "Error-Utils.hpp"
 
 /**************************/
 /* Library importations:  */
 /**************************/
 
-#include <cstdint>
 #include <cstddef>
 #include <ctime>
 #include <filesystem>
@@ -74,28 +22,9 @@
 /* C++-Utils namespace: */
 namespace CPP_Utils
 {
-	/********************/
-	/* C++-Utils types: */
-	/********************/
-
-	/* C++-Utils typedef error callback function type: */
-	typedef void (*error_callback_t)(const char *const error_string, const char *const file, const std::int64_t line);
-
 	/* C++-Utils main class: */
 	class CPP_UTILS_API CPP_Utils
 	{
-	private:
-		/* C++-Utils default error callback function: */
-		static void default_error_callback
-		(
-			const char *const error_string,
-			const char *const file,
-			const std::int64_t line
-		);
-
-		/* C++-Utils error callback function pointer: */
-		static error_callback_t error_callback_function;
-
 	public:
 		/************************/
 		/* C++-Utils constants: */
@@ -246,37 +175,24 @@ namespace CPP_Utils
 		/* C++-Utils function to get the current operational system returning it to the caller. */
 		std::uint16_t get_operational_system();
 
-		/* C++-Utils function to set the error callback function. */
-		static bool set_error_callback(const error_callback_t callback_function);
-
-		/* C++-Utils function to get the error callback function. */
-		static error_callback_t get_error_callback();
-
-		/* C++-Utils function to set the default error callback function. */
-		static void set_default_error_callback();
-
-		/* C++-Utils function to report an error. */
-		static void report_error
-		(
-			const char *const error_string,
-			const char *const file,
-			const std::int64_t line
-		);
+		/**********************************/
+		/* C++-Utils memory handle class: */
+		/**********************************/
 
 		class CPP_UTILS_API memory_handle
 		{
 		private:
-			/* Pointer */
+			/* C++-Utils memory handle pointer to the allocated memory. */
 			void *pointer;
 
-			/* Size allocated in pointer. */
+			/* C++-Utils memory handle size allocated in pointer. */
 			std::size_t size;
 
 		public:
-			/* C++-Utils memory handle constructor. */
+			/* C++-Utils memory handle constructor that allocates initial_size bytes. */
 			explicit memory_handle(std::size_t initial_size);
 
-			/* C++-Utils memory handle destructor. */
+			/* C++-Utils memory handle destructor that frees the allocated memory. */
 			~memory_handle();
 
 			/* Disable copy constructor to prevent double-free. */
@@ -291,151 +207,19 @@ namespace CPP_Utils
 			/* Move assignment operator (transfers memory ownership). */
 			memory_handle &operator=(memory_handle &&other) noexcept;
 
-			/* Reallocate a new value. */
+			/**************************************/
+			/* C++-Utils memory handle functions: */
+			/**************************************/
+
+			/* C++-Utils memory handle function to reallocate the pointer to a new size. */
 			bool reallocate(std::size_t new_size);
 
-			/* Return the pointer allocated. */
+			/* C++-Utils memory handle function to return the pointer allocated. */
 			void *get_pointer() const noexcept;
 
-			/* Return the size in bytes allocated. */
+			/* C++-Utils memory handle function to return the size in bytes allocated. */
 			std::size_t get_size() const noexcept;
 		};
-	};
-
-	/* Math-Utils main class: */
-	class CPP_UTILS_API Math_Utils
-	{
-	public:
-		/*************************/
-		/* Math-Utils constants: */
-		/*************************/
-
-		/* C++-Utils PI constant using a 32 bits float type. */
-		static const float PI_FLOAT32;
-
-		/* C++-Utils Euler constant using a 32 bits float type. */
-		static const float E_FLOAT32;
-
-		/* C++-Utils PI constant using a 64 bits float type. */
-		static const double PI_FLOAT64;
-
-		/* C++-Utils Euler constant using a 64 bits float type. */
-		static const double E_FLOAT64;
-
-		/* C++-Utils minimum Celsius temperature constant (in float). */
-		static const float MINIMUM_CELSIUS_FLOAT32;
-
-		/* C++-Utils minimum Fahrenheit temperature constant (in float). */
-		static const float MINIMUM_FAHRENHEIT_FLOAT32;
-
-		/* C++-Utils minimum Kelvin temperature constant (in float). */
-		static const float MINIMUM_KELVIN_FLOAT32;
-
-		/* C++-Utils minimum Celsius temperature constant (in double). */
-		static const double MINIMUM_CELSIUS_FLOAT64;
-
-		/* C++-Utils minimum Fahrenheit temperature constant (in double). */
-		static const double MINIMUM_FAHRENHEIT_FLOAT64;
-
-		/* C++-Utils minimum Kelvin temperature constant (in double). */
-		static const double MINIMUM_KELVIN_FLOAT64;
-
-		/*************************/
-		/* Math-Utils functions: */
-		/*************************/
-
-		/* C++-Utils function to calculate the summation of a sequence. */
-		bool generic_summation
-		(
-			const void *const lower_bound,
-			const void *const upper_bound,
-			const void *(*const f)(const void *const i, const size_t f_element_size),
-			const size_t element_size,
-			const void *const result
-		);
-
-		/* C++-Utils function to calculate the product of a sequence. */
-		bool generic_product
-		(
-			const void *const lower_bound,
-			const void *const upper_bound,
-			const void *(*const f)(const void *const i, const size_t f_element_size),
-			const size_t element_size,
-			const void *const result
-		);
-
-		/* C++-Utils function to calculate the termial of a number. */
-		bool generic_termial
-		(
-			const void *const value,
-			const size_t element_size,
-			const void *const result
-		);
-
-		/* C++-Utils function to calculate the factorial of a number. */
-		bool generic_factorial
-		(
-			const void *const value,
-			const size_t element_size,
-			const void *const result
-		);
-
-		/* C++-Utils function to calculate the logarithm of a number in a given base. */
-		bool generic_log_base
-		(
-			const void *const base,
-			const void *const value,
-			const size_t element_size,
-			void *const result
-		);
-
-		/* C++-Utils generic Kelvin to Celsius conversion function. */
-		bool generic_kelvin_to_celsius
-		(
-			const void *const kelvin_value_pointer,
-			size_t element_size,
-			void *const output
-		);
-
-		/* C++-Utils generic Kelvin to Fahrenheit conversion function. */
-		bool generic_kelvin_to_fahrenheit
-		(
-			const void *const kelvin_value_pointer,
-			size_t element_size,
-			void *const output
-		);
-
-		/* C++-Utils generic Celsius to Fahrenheit conversion function. */
-		bool generic_celsius_to_fahrenheit
-		(
-			const void *const celsius_value_pointer,
-			size_t element_size,
-			void *const output
-		);
-
-		/* C++-Utils generic Celsius to Kelvin conversion function. */
-		bool generic_celsius_to_kelvin
-		(
-			const void *const celsius_value_pointer,
-			size_t element_size,
-			void *const output
-		);
-
-		/* C++-Utils generic Fahrenheit to Celsius conversion function. */
-		bool generic_fahrenheit_to_celsius
-		(
-			const void *const fahrenheit_value_pointer,
-			size_t element_size,
-			void *const output
-		);
-
-		/* C++-Utils generic Fahrenheit to Kelvin conversion function. */
-		bool generic_fahrenheit_to_kelvin
-		(
-			const void *const fahrenheit_value_pointer,
-			size_t element_size,
-			void *const output
-		);
 	};
 }
 
