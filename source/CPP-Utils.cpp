@@ -69,11 +69,11 @@ namespace CPP_Utils
 #endif
 	;
 
-	const std::uint64_t CPP_Utils::VERSION_FULL = 2026122901ull;
+	const std::uint64_t CPP_Utils::VERSION_FULL = 2026122902ull;
 	const std::uint64_t CPP_Utils::VERSION_YEAR = 2026ull;
 	const std::uint64_t CPP_Utils::VERSION_MONTH = 12ull;
 	const std::uint64_t CPP_Utils::VERSION_DAY = 29ull;
-	const std::uint64_t CPP_Utils::VERSION_REVISION = 1ull;
+	const std::uint64_t CPP_Utils::VERSION_REVISION = 2ull;
 
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_UNKNOWN = 0u;
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_WINDOWS = 1u;
@@ -481,27 +481,23 @@ namespace CPP_Utils
 		}
 	}
 
-	bool CPP_Utils::memory_clear(void *const pointer, std::size_t size)
+	void CPP_Utils::memory_clear(void *const pointer, std::size_t size)
 	{
 		if(!pointer)
 		{
-			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::memory_clear, the pointer is a null pointer");
-
-			return true;
+			return;
 		}
 
 		if(size == 0u)
 		{
-			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::memory_clear, the size is zero");
-
-			return true;
+			return;
 		}
 
 		void *(*const volatile memset_pointer)(void *s, int c, size_t n) = std::memset;
 
 		memset_pointer(pointer, 0, size);
 
-		return false;
+		return;
 	}
 
 

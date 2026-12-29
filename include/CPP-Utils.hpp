@@ -185,7 +185,7 @@ namespace CPP_Utils
 		bool is_initialized() const noexcept;
 
 		/* C++-Utils function to clear a pointer with zeros (clear memory). */
-		bool memory_clear(void *const pointer, std::size_t size);
+		void memory_clear(void *const pointer, std::size_t size);
 
 		/* C++-Utils function to allocate/reallocate memory for a pointer. */
 		bool memory_allocate(void *pointer, std::size_t size);
