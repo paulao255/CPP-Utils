@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <system_error>
 #if defined(_WIN32) || defined(_WIN64)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -69,11 +70,11 @@ namespace CPP_Utils
 #endif
 	;
 
-	const std::uint64_t CPP_Utils::VERSION_FULL = 2026122902ull;
+	const std::uint64_t CPP_Utils::VERSION_FULL = 2026122903ull;
 	const std::uint64_t CPP_Utils::VERSION_YEAR = 2026ull;
 	const std::uint64_t CPP_Utils::VERSION_MONTH = 12ull;
 	const std::uint64_t CPP_Utils::VERSION_DAY = 29ull;
-	const std::uint64_t CPP_Utils::VERSION_REVISION = 2ull;
+	const std::uint64_t CPP_Utils::VERSION_REVISION = 3ull;
 
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_UNKNOWN = 0u;
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_WINDOWS = 1u;
@@ -88,6 +89,9 @@ namespace CPP_Utils
 #if defined(_WIN32) || defined(_WIN64)
 	/* C++-Utils flag that indicates whether the Windows console was already initialized: */
 	bool CPP_Utils::is_console_initialized = false;
+
+	/* C++-Utils mutex that synchronizes the one-time Windows console initialization: */
+	std::mutex CPP_Utils::console_mutex;
 #endif
 
 	/************************/
@@ -142,53 +146,76 @@ namespace CPP_Utils
 	CPP_Utils::CPP_Utils() : initialization_succeeded(false)
 	{
 #if defined(_WIN32) || defined(_WIN64)
-		if(is_console_initialized)
+		bool already_initialized = false;
+		const char *failed_call = nullptr;
+		std::int64_t error_code = 0;
+
+		{
+			std::lock_guard<std::mutex> lock(console_mutex);
+
+			if(is_console_initialized)
+			{
+				already_initialized = true;
+			}
+
+			else
+			{
+				HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+
+				if(hOut == INVALID_HANDLE_VALUE || !hOut)
+				{
+					failed_call = "GetStdHandle";
+					error_code = (std::int64_t)GetLastError();
+				}
+
+				else
+				{
+					DWORD mode = 0u;
+
+					if(!GetConsoleMode(hOut, &mode))
+					{
+						failed_call = "GetConsoleMode";
+						error_code = (std::int64_t)GetLastError();
+					}
+
+					else
+					{
+						mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+
+						if(!SetConsoleMode(hOut, mode))
+						{
+							failed_call = "SetConsoleMode";
+							error_code = (std::int64_t)GetLastError();
+						}
+
+						else if(!SetConsoleOutputCP(CP_UTF8))
+						{
+							failed_call = "SetConsoleOutputCP";
+							error_code = (std::int64_t)GetLastError();
+						}
+
+						else
+						{
+							is_console_initialized = true;
+							initialization_succeeded = true;
+						}
+					}
+				}
+			}
+		}
+
+		if(already_initialized)
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils, C++-Utils is already initialized");
 
 			return;
 		}
 
-		else
+		if(failed_call)
 		{
-			HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+			report_system_error("CPP_Utils::CPP_Utils", failed_call, error_code);
 
-			if(hOut == INVALID_HANDLE_VALUE || !hOut)
-			{
-				report_system_error("CPP_Utils::CPP_Utils", "GetStdHandle", (std::int64_t)GetLastError());
-
-				return;
-			}
-
-			else
-			{
-				DWORD mode = 0u;
-
-				if(!GetConsoleMode(hOut, &mode))
-				{
-					report_system_error("CPP_Utils::CPP_Utils", "GetConsoleMode", (std::int64_t)GetLastError());
-
-					return;
-				}
-
-				mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-
-				if(!SetConsoleMode(hOut, mode))
-				{
-					report_system_error("CPP_Utils::CPP_Utils", "SetConsoleMode", (std::int64_t)GetLastError());
-
-					return;
-				}
-
-				if(!SetConsoleOutputCP(CP_UTF8))
-				{
-					report_system_error("CPP_Utils::CPP_Utils", "SetConsoleOutputCP", (std::int64_t)GetLastError());
-
-					return;
-				}
-			}
-
-			is_console_initialized = true;
+			return;
 		}
 #endif
 
@@ -249,6 +276,268 @@ namespace CPP_Utils
 
 			return true;
 		}
+
+		return false;
+	}
+
+	/* C++-Utils function to recursively create all directories in path: */
+	bool CPP_Utils::directory_create(const std::filesystem::path &path)
+	{
+		if(path.empty())
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::directory_create, the path is empty");
+
+			return true;
+		}
+
+		std::error_code error;
+
+		std::filesystem::create_directories(path, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::directory_create", "std::filesystem::create_directories", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		const bool is_directory = std::filesystem::is_directory(path, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::directory_create", "std::filesystem::is_directory", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		if(!is_directory)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::directory_create, the path is not a directory");
+
+			return true;
+		}
+
+		return false;
+	}
+
+	/* C++-Utils function to move or rename a file or directory (recursive for directories): */
+	bool CPP_Utils::path_move(const std::filesystem::path &source, const std::filesystem::path &destination)
+	{
+		if(source.empty())
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_move, the source is empty");
+
+			return true;
+		}
+
+		if(destination.empty())
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_move, the destination is empty");
+
+			return true;
+		}
+
+		std::error_code error;
+		const bool source_exists = std::filesystem::exists(source, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::exists", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		if(!source_exists)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_move, the source path does not exist");
+
+			return true;
+		}
+
+		std::filesystem::rename(source, destination, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::rename", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		const bool destination_exists = std::filesystem::exists(destination, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::exists", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		if(!destination_exists)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_move, the destination path does not exist after moving");
+
+			return true;
+		}
+
+		return false;
+	}
+
+	/* C++-Utils function to delete a file or an entire directory recursively: */
+	bool CPP_Utils::path_remove(const std::filesystem::path &path)
+	{
+		if(path.empty())
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_remove, the path is empty");
+
+			return true;
+		}
+
+		std::error_code error;
+		const bool exists = std::filesystem::exists(path, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_remove", "std::filesystem::exists", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		if(!exists)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_remove, the path does not exist");
+
+			return true;
+		}
+
+		const std::uintmax_t removed_count = std::filesystem::remove_all(path, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_remove", "std::filesystem::remove_all", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		if(removed_count == 0u)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_remove, function std::filesystem::remove_all removed zero items");
+
+			return true;
+		}
+
+		const bool still_exists = std::filesystem::exists(path, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_remove", "std::filesystem::exists", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		if(still_exists)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_remove, the path still exists after removal");
+
+			return true;
+		}
+
+		return false;
+	}
+
+	/* C++-Utils function to copy a file or an entire directory recursively, overwriting existing files: */
+	bool CPP_Utils::path_copy(const std::filesystem::path &source, const std::filesystem::path &destination)
+	{
+		if(source.empty())
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_copy, the source is empty");
+
+			return true;
+		}
+
+		if(destination.empty())
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_copy, the destination is empty");
+
+			return true;
+		}
+
+		std::error_code error;
+		const bool source_exists = std::filesystem::exists(source, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_copy", "std::filesystem::exists", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		if(!source_exists)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_copy, the source path does not exist");
+
+			return true;
+		}
+
+		const std::filesystem::copy_options options =
+			std::filesystem::copy_options::recursive |
+			std::filesystem::copy_options::overwrite_existing;
+
+		std::filesystem::copy(source, destination, options, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_copy", "std::filesystem::copy", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		const bool destination_exists = std::filesystem::exists(destination, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::path_copy", "std::filesystem::exists", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		if(!destination_exists)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_copy, the destination path does not exist after copying");
+
+			return true;
+		}
+
+		return false;
+	}
+
+	/* C++-Utils function to check whether a file or directory exists at path, writing the result into exists: */
+	bool CPP_Utils::get_path_exists(const std::filesystem::path &path, bool *const exists)
+	{
+		if(path.empty())
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::get_path_exists, the path is empty");
+
+			return true;
+		}
+
+		if(!exists)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::get_path_exists, the exists is a null pointer");
+
+			return true;
+		}
+
+		std::error_code error;
+		const bool path_exists = std::filesystem::exists(path, error);
+
+		if(error)
+		{
+			report_system_error("CPP_Utils::CPP_Utils::get_path_exists", "std::filesystem::exists", (std::int64_t)error.value());
+
+			return true;
+		}
+
+		*exists = path_exists;
 
 		return false;
 	}
@@ -432,7 +721,7 @@ namespace CPP_Utils
 		return false;
 	}
 
-	bool CPP_Utils::memory_allocate(void *pointer, std::size_t size)
+	bool CPP_Utils::memory_allocate(void **const pointer, std::size_t size)
 	{
 		if(!pointer)
 		{
@@ -448,11 +737,7 @@ namespace CPP_Utils
 			return true;
 		}
 
-		void *current_pointer = nullptr;
-
-		std::memcpy(&current_pointer, pointer, sizeof(current_pointer));
-
-		void *const new_pointer = std::realloc(current_pointer, size);
+		void *const new_pointer = std::realloc(*pointer, size);
 
 		if(!new_pointer)
 		{
@@ -461,24 +746,20 @@ namespace CPP_Utils
 			return true;
 		}
 
-		std::memcpy(pointer, &new_pointer, sizeof(new_pointer));
+		*pointer = new_pointer;
 
 		return false;
 	}
 
-	void CPP_Utils::memory_free(void *pointer)
+	void CPP_Utils::memory_free(void **const pointer)
 	{
-		if(pointer)
+		if(pointer && *pointer)
 		{
-			void *current_pointer = nullptr;
-
-			std::memcpy(&current_pointer, pointer, sizeof(current_pointer));
-
-			std::free(current_pointer);
-			current_pointer = nullptr;
-
-			std::memcpy(pointer, &current_pointer, sizeof(current_pointer));
+			std::free(*pointer);
+			*pointer = nullptr;
 		}
+
+		return;
 	}
 
 	void CPP_Utils::memory_clear(void *const pointer, std::size_t size)
@@ -1174,7 +1455,7 @@ namespace CPP_Utils
 					dot_size = 0u;
 				}
 
-				if(type_value < 0.0)
+				if(std::signbit(type_value))
 				{
 					integer_size++;
 				}

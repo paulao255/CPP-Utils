@@ -18,6 +18,9 @@
 #include <cstddef>
 #include <ctime>
 #include <filesystem>
+#if defined(_WIN32) || defined(_WIN64)
+#include <mutex>
+#endif
 
 /* C++-Utils namespace: */
 namespace CPP_Utils
@@ -31,8 +34,11 @@ namespace CPP_Utils
 		/************************/
 
 #if defined(_WIN32) || defined(_WIN64)
-		/* C++-Utils flag that indicates whether the Windows console was already initialized. */
+		/* C++-Utils flag that indicates whether the Windows console was already initialized (guarded by console_mutex). */
 		static bool is_console_initialized;
+
+		/* C++-Utils mutex that synchronizes the one-time Windows console initialization. */
+		static std::mutex console_mutex;
 #endif
 
 		/* C++-Utils flag that indicates whether this object initialized successfully. */
@@ -187,14 +193,29 @@ namespace CPP_Utils
 		/* C++-Utils function to clear a pointer with zeros (clear memory). */
 		void memory_clear(void *const pointer, std::size_t size);
 
-		/* C++-Utils function to allocate/reallocate memory for a pointer. */
-		bool memory_allocate(void *pointer, std::size_t size);
+		/* C++-Utils function to allocate/reallocate memory for a void* variable (pass the address of the variable, &ptr). */
+		bool memory_allocate(void **const pointer, std::size_t size);
 
-		/* C++-Utils function to free memory for a pointer. */
-		void memory_free(void *pointer);
+		/* C++-Utils function to free memory for a void* variable and set it to nullptr (pass the address of the variable, &ptr). */
+		void memory_free(void **const pointer);
 
 		/* C++-Utils function to create a file in the path variable, with the content of content variable. */
 		bool file_create(const std::filesystem::path &path, const char *const content);
+
+		/* C++-Utils function to recursively create all directories in path. */
+		bool directory_create(const std::filesystem::path &path);
+
+		/* C++-Utils function to move or rename a file or directory (recursive for directories). */
+		bool path_move(const std::filesystem::path &source, const std::filesystem::path &destination);
+
+		/* C++-Utils function to delete a file or an entire directory recursively. */
+		bool path_remove(const std::filesystem::path &path);
+
+		/* C++-Utils function to copy a file or an entire directory recursively, overwriting existing files. */
+		bool path_copy(const std::filesystem::path &source, const std::filesystem::path &destination);
+
+		/* C++-Utils function to check whether a file or directory exists at path, writing the result into exists. */
+		bool get_path_exists(const std::filesystem::path &path, bool *const exists);
 
 		/* C++-Utils function to get the current_time returning it on the time_struct pointer. */
 		bool get_current_time(struct std::tm *const time_struct);
