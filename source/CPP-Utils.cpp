@@ -69,11 +69,11 @@ namespace CPP_Utils
 #endif
 	;
 
-	const std::uint64_t CPP_Utils::VERSION_FULL = 2026122805ull;
+	const std::uint64_t CPP_Utils::VERSION_FULL = 2026122901ull;
 	const std::uint64_t CPP_Utils::VERSION_YEAR = 2026ull;
 	const std::uint64_t CPP_Utils::VERSION_MONTH = 12ull;
-	const std::uint64_t CPP_Utils::VERSION_DAY = 28ull;
-	const std::uint64_t CPP_Utils::VERSION_REVISION = 5ull;
+	const std::uint64_t CPP_Utils::VERSION_DAY = 29ull;
+	const std::uint64_t CPP_Utils::VERSION_REVISION = 1ull;
 
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_UNKNOWN = 0u;
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_WINDOWS = 1u;
