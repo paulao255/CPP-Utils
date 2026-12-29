@@ -80,8 +80,21 @@ namespace CPP_Utils
 				return true;
 			}
 
+			float previous_counter = type_lower_bound;
+			bool first_counter = true;
+
 			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
 			{
+				if(!first_counter && counter == previous_counter)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the counter cannot be incremented (precision limit)");
+
+					return true;
+				}
+
+				first_counter = false;
+				previous_counter = counter;
+
 				float current_value = counter;
 				const void *const term_pointer = f((void *)&current_value, element_size);
 
@@ -138,8 +151,21 @@ namespace CPP_Utils
 				return true;
 			}
 
+			float previous_counter = type_lower_bound;
+			bool first_counter = true;
+
 			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
 			{
+				if(!first_counter && counter == previous_counter)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the counter cannot be incremented (precision limit)");
+
+					return true;
+				}
+
+				first_counter = false;
+				previous_counter = counter;
+
 				double current_value = counter;
 				const void *const term_pointer = f((void *)&current_value, element_size);
 
@@ -243,8 +269,21 @@ namespace CPP_Utils
 				return true;
 			}
 
+			float previous_counter = type_lower_bound;
+			bool first_counter = true;
+
 			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
 			{
+				if(!first_counter && counter == previous_counter)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the counter cannot be incremented (precision limit)");
+
+					return true;
+				}
+
+				first_counter = false;
+				previous_counter = counter;
+
 				float current_value = counter;
 				const void *const term_pointer = f((void *)&current_value, element_size);
 
@@ -300,8 +339,21 @@ namespace CPP_Utils
 				return true;
 			}
 
+			float previous_counter = type_lower_bound;
+			bool first_counter = true;
+
 			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
 			{
+				if(!first_counter && counter == previous_counter)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the counter cannot be incremented (precision limit)");
+
+					return true;
+				}
+
+				first_counter = false;
+				previous_counter = counter;
+
 				double current_value = counter;
 				const void *const term_pointer = f((void *)&current_value, element_size);
 
@@ -387,8 +439,21 @@ namespace CPP_Utils
 				return true;
 			}
 
+			float previous_counter = 1.0f;
+			bool first_counter = true;
+
 			for(counter = 1.0f; counter <= type_value; counter++)
 			{
+				if(!first_counter && counter == previous_counter)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the counter cannot be incremented (precision limit)");
+
+					return true;
+				}
+
+				first_counter = false;
+				previous_counter = counter;
+
 				accumulator += counter;
 
 				if(accumulator > FLT_MAX)
@@ -422,8 +487,21 @@ namespace CPP_Utils
 				return true;
 			}
 
+			float previous_counter = 1.0;
+			bool first_counter = true;
+
 			for(counter = 1.0; counter <= type_value; counter++)
 			{
+				if(!first_counter && counter == previous_counter)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the counter cannot be incremented (precision limit)");
+
+					return true;
+				}
+
+				first_counter = false;
+				previous_counter = counter;
+
 				accumulator += counter;
 
 				if(accumulator > DBL_MAX)
@@ -488,8 +566,21 @@ namespace CPP_Utils
 				return true;
 			}
 
+			float previous_counter = 2.0f;
+			bool first_counter = true;
+
 			for(counter = 2.0f; counter <= type_value; counter++)
 			{
+				if(!first_counter && counter == previous_counter)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the counter cannot be incremented (precision limit)");
+
+					return true;
+				}
+
+				first_counter = false;
+				previous_counter = counter;
+
 				accumulator *= counter;
 
 				if(accumulator > FLT_MAX)
@@ -530,8 +621,21 @@ namespace CPP_Utils
 				return true;
 			}
 
+			float previous_counter = 2.0;
+			bool first_counter = true;
+
 			for(counter = 2.0; counter <= type_value; counter++)
 			{
+				if(!first_counter && counter == previous_counter)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the counter cannot be incremented (precision limit)");
+
+					return true;
+				}
+
+				first_counter = false;
+				previous_counter = counter;
+
 				accumulator *= counter;
 
 				if(accumulator > DBL_MAX)

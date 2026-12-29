@@ -25,6 +25,27 @@ namespace CPP_Utils
 	/* C++-Utils main class: */
 	class CPP_UTILS_API CPP_Utils
 	{
+	private:
+		/************************/
+		/* C++-Utils functions: */
+		/************************/
+
+#if defined(_WIN32) || defined(_WIN64)
+		/* C++-Utils flag that indicates whether the Windows console was already initialized. */
+		static bool is_console_initialized;
+#endif
+
+		/* C++-Utils flag that indicates whether this object initialized successfully. */
+		bool initialization_succeeded;
+
+		/* C++-Utils function to report a system call error with its numeric error code. */
+		static void report_system_error
+		(
+			const char *const function_name,
+			const char *const call_name,
+			const std::int64_t error_code
+		);
+
 	public:
 		/************************/
 		/* C++-Utils constants: */
@@ -93,6 +114,18 @@ namespace CPP_Utils
 		/* C++-Utils type float constant. */
 		static const std::uint8_t TYPE_FLOAT;
 
+		/* C++-Utils float rounding mode constant to not apply rounding. */
+		static const std::uint8_t FLOAT_ROUNDING_MODE_NONE;
+
+		/* C++-Utils float rounding mode constant to round toward zero. */
+		static const std::uint8_t FLOAT_ROUNDING_MODE_TOWARD_ZERO;
+
+		/* C++-Utils float rounding mode constant to round up (ceil). */
+		static const std::uint8_t FLOAT_ROUNDING_MODE_CEIL;
+
+		/* C++-Utils float rounding mode constant to round down (floor). */
+		static const std::uint8_t FLOAT_ROUNDING_MODE_FLOOR;
+
 		/* C++-Utils machine bits constant. */
 		static const std::uint8_t MACHINE_BITS;
 
@@ -142,11 +175,14 @@ namespace CPP_Utils
 		/* C++-Utils functions: */
 		/************************/
 
-		/* C++-Utils constructor. */
+		/* C++-Utils constructor that initializes the Windows console and stores the result. */
 		CPP_Utils();
 
 		/* C++-Utils destructor. */
 		~CPP_Utils();
+
+		/* C++-Utils function to check whether the constructor initialized successfully. */
+		bool is_initialized() const noexcept;
 
 		/* C++-Utils function to clear a pointer with zeros (clear memory). */
 		bool memory_clear(void *const pointer, std::size_t size);
@@ -174,6 +210,32 @@ namespace CPP_Utils
 
 		/* C++-Utils function to get the current operational system returning it to the caller. */
 		std::uint16_t get_operational_system();
+
+		/* C++-Utils function to validate a date (year, month and day), optionally allowing future dates. */
+		bool validate_date(const std::int64_t year, const std::uint8_t month, const std::uint8_t day, const bool is_future_date_valid);
+
+		/* C++-Utils function to open an URL in the default system browser. */
+		bool url_open(const char *const url);
+
+		/* C++-Utils function to sleep for the given seconds and milliseconds. */
+		bool sleep(const std::uint32_t seconds, const std::uint16_t milliseconds);
+
+		/* C++-Utils function to read a single character from the standard input without waiting for enter. */
+		bool scan_character(std::int32_t *const character_output);
+
+		/* C++-Utils function to read the entire contents of a file and return a null-terminated allocated buffer. */
+		char *read_file(const char *const path);
+
+		/* C++-Utils function to write a prefix and a typed value into a newly allocated string. */
+		char *string_write
+		(
+			const char *const prefix,
+			const void *const value,
+			const std::size_t element_size,
+			const std::uint8_t type,
+			const std::uint8_t float_precision,
+			const std::uint8_t float_rounding_mode
+		);
 
 		/**********************************/
 		/* C++-Utils memory handle class: */
