@@ -22,17 +22,11 @@
 #include <openssl/params.h>
 #include <openssl/rand.h>
 
-/* C++-Utils namespace: */
 namespace CPP_Utils
 {
-	/* Crypto-Utils global mutex that serializes process-wide OpenSSL calls: */
+	
 	std::mutex Crypto_Utils::global_mutex;
 
-	/******************************************/
-	/* Crypto-Utils constructors/destructor:  */
-	/******************************************/
-
-	/* Crypto-Utils constructor that creates the OpenSSL cipher, Argon2id and HKDF contexts: */
 	Crypto_Utils::Crypto_Utils()
 		: cipher_algorithm(nullptr),
 		  cipher_context(nullptr),
@@ -113,7 +107,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Crypto-Utils destructor that frees the OpenSSL contexts (RAII): */
 	Crypto_Utils::~Crypto_Utils()
 	{
 		if(hkdf_context)
@@ -157,11 +150,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/*************************/
-	/* Crypto-Utils functions: */
-	/*************************/
-
-	/* Crypto-Utils function to check whether the constructor initialized successfully: */
 	bool Crypto_Utils::is_initialized() const noexcept
 	{
 		if(!cipher_algorithm || !cipher_context || !kdf || !kdf_context || !hkdf || !hkdf_context || !initialization_succeeded)
@@ -172,7 +160,6 @@ namespace CPP_Utils
 		return true;
 	}
 
-	/* Crypto-Utils function to report a system call error with its numeric error code: */
 	void Crypto_Utils::report_system_error
 	(
 		const char *const function_name,
@@ -245,7 +232,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Crypto-Utils static function to fill a buffer with random bytes using RAND_priv_bytes: */
 	bool Crypto_Utils::random_bytes(std::uint8_t *const buffer, const std::size_t size)
 	{
 		if(!buffer)
@@ -289,7 +275,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils static function to generate a random 64-bit signed integer in the inclusive interval [minimum, maximum]: */
 	bool Crypto_Utils::random_integer
 	(
 		const std::int64_t minimum,
@@ -356,11 +341,6 @@ namespace CPP_Utils
 		}
 	}
 
-	/************************************************/
-	/* Crypto-Utils passphrase encryption functions: */
-	/************************************************/
-
-	/* Crypto-Utils function to write little-endian 32-bit values: */
 	void Crypto_Utils::write_u32_le(std::uint8_t *const output, const std::uint32_t value)
 	{
 		output[0] = (std::uint8_t)(value & 0xFFu);
@@ -371,7 +351,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Crypto-Utils function to read little-endian 32-bit values: */
 	std::uint32_t Crypto_Utils::read_u32_le(const std::uint8_t *const input)
 	{
 		return (std::uint32_t)input[0] |
@@ -380,7 +359,6 @@ namespace CPP_Utils
 			((std::uint32_t)input[3] << 24);
 	}
 
-	/* Crypto-Utils function to write little-endian 64-bit values: */
 	void Crypto_Utils::write_u64_le(std::uint8_t *const output, const std::uint64_t value)
 	{
 		for(std::size_t index = 0u; index < 8u; index++)
@@ -391,7 +369,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Crypto-Utils function to read little-endian 64-bit values: */
 	std::uint64_t Crypto_Utils::read_u64_le(const std::uint8_t *const input)
 	{
 		std::uint64_t value = 0u;
@@ -404,7 +381,6 @@ namespace CPP_Utils
 		return value;
 	}
 
-	/* Crypto-Utils function to derive a 32-byte key using the Argon2id KDF context: */
 	bool Crypto_Utils::derive_argon2id_key
 	(
 		const char *const function_name,
@@ -462,7 +438,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to derive a 32-byte subkey using HKDF-SHA256: */
 	bool Crypto_Utils::derive_hkdf_key
 	(
 		const char *const function_name,
@@ -520,7 +495,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to derive the file key and header key from a passphrase and salt: */
 	bool Crypto_Utils::derive_keys
 	(
 		const char *const function_name,
@@ -553,7 +527,6 @@ namespace CPP_Utils
 		return failed;
 	}
 
-	/* Crypto-Utils function to compute the key commitment SHA-256(file_key || salt): */
 	bool Crypto_Utils::compute_key_commitment
 	(
 		const char *const function_name,
@@ -586,7 +559,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to build the file header: */
 	void Crypto_Utils::build_header
 	(
 		std::uint8_t *const header,
@@ -597,7 +569,7 @@ namespace CPP_Utils
 	)
 	{
 		std::memcpy(header, MAGIC, MAGIC_SIZE);
-		header[VERSION_OFFSET] = FORMAT_VERSION;
+		write_u64_le(header + VERSION_OFFSET, FORMAT_VERSION);
 		header[KDF_OFFSET] = KDF_ARGON2ID;
 		write_u32_le(header + MEMCOST_OFFSET, ARGON2_MEMCOST);
 		header[ITER_OFFSET] = (std::uint8_t)ARGON2_ITER;
@@ -610,7 +582,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Crypto-Utils function to validate magic, version, KDF and Argon2id parameters: */
 	bool Crypto_Utils::validate_header(const std::uint8_t *const header)
 	{
 		if(std::memcmp(header, MAGIC, MAGIC_SIZE) != 0)
@@ -620,7 +591,7 @@ namespace CPP_Utils
 			return true;
 		}
 
-		if(header[VERSION_OFFSET] != FORMAT_VERSION)
+		if(read_u64_le(header + VERSION_OFFSET) != FORMAT_VERSION)
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::validate_header, unsupported format version");
 
@@ -646,7 +617,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to authenticate the header with AES-256-GCM-SIV (empty plaintext, header as AAD): */
 	bool Crypto_Utils::compute_header_mac
 	(
 		const char *const function_name,
@@ -685,7 +655,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to verify the header MAC before streaming any chunks: */
 	bool Crypto_Utils::verify_header_mac
 	(
 		const char *const function_name,
@@ -724,7 +693,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to build the unique 96-bit nonce for a chunk index: */
 	void Crypto_Utils::make_chunk_nonce
 	(
 		const std::uint8_t *const base_nonce,
@@ -749,7 +717,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Crypto-Utils function to build the AAD that binds a chunk to the header and its position: */
 	void Crypto_Utils::build_chunk_aad
 	(
 		const std::uint8_t *const header,
@@ -767,7 +734,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Crypto-Utils function to encrypt one chunk plus its 16-byte GCM-SIV tag: */
 	bool Crypto_Utils::encrypt_chunk
 	(
 		const char *const function_name,
@@ -820,7 +786,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to authenticate and decrypt one chunk: */
 	bool Crypto_Utils::decrypt_chunk
 	(
 		const char *const function_name,
@@ -875,7 +840,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to build a unique temporary file path in the target directory: */
 	std::string Crypto_Utils::make_temporary_path(const char *const path)
 	{
 		std::uint8_t random_suffix[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
@@ -900,7 +864,6 @@ namespace CPP_Utils
 		return temporary_path;
 	}
 
-	/* Crypto-Utils function to atomically publish a temporary file over the target (overwrite allowed): */
 	bool Crypto_Utils::finalize_temporary_file
 	(
 		const char *const function_name,
@@ -911,7 +874,6 @@ namespace CPP_Utils
 		std::error_code error;
 		std::filesystem::rename(temporary_path, target_path, error);
 
-		/* No Windows, std::filesystem::rename nao sobrescreve um destino existente. */
 		if(error)
 		{
 			std::error_code exists_error;
@@ -943,7 +905,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Crypto-Utils function to encrypt a file into <file>.cppcrypt with a passphrase, keeping the original: */
 	bool Crypto_Utils::encrypt_file(const char *const file, const char *const passphrase)
 	{
 		constexpr const char *function_name = "CPP_Utils::Crypto_Utils::encrypt_file";
@@ -985,7 +946,6 @@ namespace CPP_Utils
 			return true;
 		}
 
-		/* Abre a entrada antes de medir: original_size vem do proprio FILE*, sem TOCTOU. */
 		errno = 0;
 		std::FILE *const input = std::fopen(file, "rb");
 
@@ -1100,6 +1060,7 @@ namespace CPP_Utils
 		std::uint8_t cipher[CHUNK_SIZE + TAG_SIZE] = {};
 		std::uint32_t chunk_index = 0u;
 		bool failed = false;
+		bool has_more = true;
 
 		if(std::fwrite(header, 1u, HEADER_SIZE, output) != HEADER_SIZE ||
 			std::fwrite(header_mac, 1u, MAC_SIZE, output) != MAC_SIZE)
@@ -1109,7 +1070,7 @@ namespace CPP_Utils
 			failed = true;
 		}
 
-		while(!failed)
+		while(!failed && has_more)
 		{
 			errno = 0;
 			const std::size_t read_bytes = std::fread(plain, 1u, CHUNK_SIZE, input);
@@ -1119,60 +1080,53 @@ namespace CPP_Utils
 				report_system_error(function_name, "std::fread", (std::int64_t)errno);
 
 				failed = true;
-
-				break;
 			}
 
-			if(read_bytes == 0u)
+			else if(read_bytes == 0u)
 			{
-				break;
+				has_more = false;
 			}
 
-			if(chunk_index == MAX_CHUNKS)
+			else if(chunk_index == MAX_CHUNKS)
 			{
 				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_file, too many chunks in the input file");
 
 				failed = true;
-
-				break;
 			}
 
-			if(read_bytes < CHUNK_SIZE)
+			else
 			{
-				std::memset(plain + read_bytes, 0, CHUNK_SIZE - read_bytes);
-			}
+				if(read_bytes < CHUNK_SIZE)
+				{
+					std::memset(plain + read_bytes, 0, CHUNK_SIZE - read_bytes);
+				}
 
-			std::uint8_t nonce[NONCE_SIZE] = {};
-			std::uint8_t aad[AAD_SIZE] = {};
+				std::uint8_t nonce[NONCE_SIZE] = {};
+				std::uint8_t aad[AAD_SIZE] = {};
 
-			make_chunk_nonce(base_nonce, chunk_index, nonce);
-			build_chunk_aad(header, header_mac, chunk_index, 0u, aad);
+				make_chunk_nonce(base_nonce, chunk_index, nonce);
+				build_chunk_aad(header, header_mac, chunk_index, 0u, aad);
 
-			if(encrypt_chunk(function_name, file_key, nonce, aad, plain, CHUNK_SIZE, cipher))
-			{
-				failed = true;
+				if(encrypt_chunk(function_name, file_key, nonce, aad, plain, CHUNK_SIZE, cipher))
+				{
+					failed = true;
+				}
 
-				break;
-			}
+				else if(std::fwrite(cipher, 1u, CHUNK_SIZE + TAG_SIZE, output) != CHUNK_SIZE + TAG_SIZE)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_file, function std::fwrite failed for chunk");
 
-			if(std::fwrite(cipher, 1u, CHUNK_SIZE + TAG_SIZE, output) != CHUNK_SIZE + TAG_SIZE)
-			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_file, function std::fwrite failed for chunk");
+					failed = true;
+				}
 
-				failed = true;
-
-				break;
-			}
-
-			chunk_index++;
-
-			if(read_bytes < CHUNK_SIZE)
-			{
-				break;
+				else
+				{
+					chunk_index++;
+					has_more = (read_bytes == CHUNK_SIZE);
+				}
 			}
 		}
 
-		/* Chunk final de EOF: 0 bytes de plaintext + tag autenticado. */
 		if(!failed)
 		{
 			std::uint8_t nonce[NONCE_SIZE] = {};
@@ -1233,7 +1187,6 @@ namespace CPP_Utils
 		return finalize_temporary_file(function_name, temporary_path, output_path.c_str());
 	}
 
-	/* Crypto-Utils function to decrypt a <file>.cppcrypt into <file> with a passphrase, keeping the encrypted file: */
 	bool Crypto_Utils::decrypt_file(const char *const file, const char *const passphrase)
 	{
 		constexpr const char *function_name = "CPP_Utils::Crypto_Utils::decrypt_file";
@@ -1388,7 +1341,7 @@ namespace CPP_Utils
 		std::uint32_t chunk_index = 0u;
 		bool eof_found = false;
 
-		while(!failed)
+		while(!failed && !eof_found)
 		{
 			errno = 0;
 			const std::size_t bytes_read = std::fread(cipher, 1u, CHUNK_SIZE + TAG_SIZE, input);
@@ -1398,85 +1351,80 @@ namespace CPP_Utils
 				report_system_error(function_name, "std::fread", (std::int64_t)errno);
 
 				failed = true;
-
-				break;
 			}
 
-			if(bytes_read != CHUNK_SIZE + TAG_SIZE && bytes_read != TAG_SIZE)
+			else if(bytes_read != CHUNK_SIZE + TAG_SIZE && bytes_read != TAG_SIZE)
 			{
 				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, truncated chunk or missing EOF chunk");
 
 				failed = true;
-
-				break;
 			}
 
-			if(chunk_index == MAX_CHUNKS)
+			else if(chunk_index == MAX_CHUNKS)
 			{
 				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, too many chunks in the encrypted file");
 
 				failed = true;
-
-				break;
 			}
 
-			const bool is_eof = (bytes_read == TAG_SIZE);
-			std::uint8_t nonce[NONCE_SIZE] = {};
-			std::uint8_t aad[AAD_SIZE] = {};
-
-			make_chunk_nonce(header + NONCE_OFFSET, chunk_index, nonce);
-			build_chunk_aad(header, header_mac, chunk_index, is_eof ? 1u : 0u, aad);
-
-			if(decrypt_chunk(function_name, file_key, nonce, aad, cipher, bytes_read, plain))
+			else
 			{
-				failed = true;
+				const bool is_eof = (bytes_read == TAG_SIZE);
+				std::uint8_t nonce[NONCE_SIZE] = {};
+				std::uint8_t aad[AAD_SIZE] = {};
 
-				break;
-			}
+				make_chunk_nonce(header + NONCE_OFFSET, chunk_index, nonce);
+				build_chunk_aad(header, header_mac, chunk_index, is_eof ? 1u : 0u, aad);
 
-			if(is_eof)
-			{
-				if(plaintext_total != original_size)
+				if(decrypt_chunk(function_name, file_key, nonce, aad, cipher, bytes_read, plain))
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, decrypted size does not match the header");
+					failed = true;
+				}
+
+				else if(is_eof)
+				{
+					if(plaintext_total != original_size)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, decrypted size does not match the header");
+
+						failed = true;
+					}
+
+					else if(std::fgetc(input) != EOF)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, trailing data after the EOF chunk");
+
+						failed = true;
+					}
+
+					eof_found = true;
+				}
+
+				else if(plaintext_total > original_size)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, decrypted size exceeds the header");
 
 					failed = true;
 				}
 
-				else if(std::fgetc(input) != EOF)
+				else
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, trailing data after the EOF chunk");
+					const std::size_t to_write = (std::size_t)std::min((std::uint64_t)CHUNK_SIZE, original_size - plaintext_total);
 
-					failed = true;
+					if(std::fwrite(plain, 1u, to_write, output) != to_write)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, function std::fwrite failed for chunk");
+
+						failed = true;
+					}
+
+					else
+					{
+						plaintext_total += to_write;
+						chunk_index++;
+					}
 				}
-
-				eof_found = true;
-
-				break;
 			}
-
-			if(plaintext_total > original_size)
-			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, decrypted size exceeds the header");
-
-				failed = true;
-
-				break;
-			}
-
-			const std::size_t to_write = (std::size_t)std::min((std::uint64_t)CHUNK_SIZE, original_size - plaintext_total);
-
-			if(std::fwrite(plain, 1u, to_write, output) != to_write)
-			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, function std::fwrite failed for chunk");
-
-				failed = true;
-
-				break;
-			}
-
-			plaintext_total += to_write;
-			chunk_index++;
 		}
 
 		if(!eof_found && !failed)
@@ -1521,7 +1469,6 @@ namespace CPP_Utils
 		return finalize_temporary_file(function_name, temporary_path, output_path.c_str());
 	}
 
-	/* Crypto-Utils function to encrypt a memory buffer with a passphrase (same chunked format as encrypt_file): */
 	char *Crypto_Utils::encrypt_memory
 	(
 		const char *const input,
@@ -1641,7 +1588,7 @@ namespace CPP_Utils
 			std::uint32_t chunk_index = 0u;
 			bool failed = false;
 
-			while(chunk_index < data_chunks)
+			while(!failed && chunk_index < data_chunks)
 			{
 				const std::size_t plain_size = std::min(CHUNK_SIZE, input_size - (std::size_t)chunk_index * CHUNK_SIZE);
 				std::uint8_t chunk_plain[CHUNK_SIZE] = {};
@@ -1667,14 +1614,15 @@ namespace CPP_Utils
 					OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
 
 					failed = true;
-
-					break;
 				}
 
-				OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
+				else
+				{
+					OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
 
-				offset += CHUNK_SIZE + TAG_SIZE;
-				chunk_index++;
+					offset += CHUNK_SIZE + TAG_SIZE;
+					chunk_index++;
+				}
 			}
 
 			if(!failed)
@@ -1711,7 +1659,6 @@ namespace CPP_Utils
 		}
 	}
 
-	/* Crypto-Utils function to decrypt a memory buffer with a passphrase (same chunked format as decrypt_file): */
 	char *Crypto_Utils::decrypt_memory
 	(
 		const char *const input,
@@ -1832,7 +1779,7 @@ namespace CPP_Utils
 		bool failed = false;
 		bool eof_found = false;
 
-		while(!failed)
+		while(!failed && !eof_found)
 		{
 			const std::size_t remaining = input_size - offset;
 
@@ -1843,79 +1790,78 @@ namespace CPP_Utils
 				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, truncated chunk or missing EOF chunk");
 
 				failed = true;
-
-				break;
 			}
 
-			if(chunk_index == MAX_CHUNKS)
+			else if(chunk_index == MAX_CHUNKS)
 			{
 				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, too many chunks in the input");
 
 				failed = true;
-
-				break;
 			}
 
-			const bool is_eof = (take == TAG_SIZE);
-			std::uint8_t chunk_plain[CHUNK_SIZE] = {};
-			std::uint8_t nonce[NONCE_SIZE] = {};
-			std::uint8_t aad[AAD_SIZE] = {};
-
-			make_chunk_nonce(data + NONCE_OFFSET, chunk_index, nonce);
-			build_chunk_aad(data, data + HEADER_SIZE, chunk_index, is_eof ? 1u : 0u, aad);
-
-			if(decrypt_chunk
-			(
-				function_name,
-				file_key,
-				nonce,
-				aad,
-				data + offset,
-				take,
-				is_eof ? nullptr : chunk_plain
-			))
+			else
 			{
-				OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
+				const bool is_eof = (take == TAG_SIZE);
+				std::uint8_t chunk_plain[CHUNK_SIZE] = {};
+				std::uint8_t nonce[NONCE_SIZE] = {};
+				std::uint8_t aad[AAD_SIZE] = {};
 
-				failed = true;
+				make_chunk_nonce(data + NONCE_OFFSET, chunk_index, nonce);
+				build_chunk_aad(data, data + HEADER_SIZE, chunk_index, is_eof ? 1u : 0u, aad);
 
-				break;
-			}
-
-			offset += take;
-
-			if(is_eof)
-			{
-				if(plaintext_total != original_size)
+				if(decrypt_chunk
+				(
+					function_name,
+					file_key,
+					nonce,
+					aad,
+					data + offset,
+					take,
+					is_eof ? nullptr : chunk_plain
+				))
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, decrypted size does not match the header");
+					OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
 
 					failed = true;
 				}
 
-				eof_found = true;
+				else
+				{
+					offset += take;
 
-				break;
+					if(is_eof)
+					{
+						if(plaintext_total != original_size)
+						{
+							CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, decrypted size does not match the header");
+
+							failed = true;
+						}
+
+						eof_found = true;
+					}
+
+					else if(plaintext_total > original_size)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, decrypted size exceeds the header");
+
+						OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
+
+						failed = true;
+					}
+
+					else
+					{
+						const std::size_t to_copy = std::min((std::uint64_t)CHUNK_SIZE, original_size - plaintext_total);
+
+						std::memcpy(output + plaintext_total, chunk_plain, to_copy);
+						OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
+
+						plaintext_total += to_copy;
+						chunk_index++;
+					}
+				}
 			}
-
-			if(plaintext_total > original_size)
-			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, decrypted size exceeds the header");
-
-				OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
-
-				failed = true;
-
-				break;
-			}
-
-			const std::size_t to_copy = std::min((std::uint64_t)CHUNK_SIZE, original_size - plaintext_total);
-
-			std::memcpy(output + plaintext_total, chunk_plain, to_copy);
-			OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
-
-			plaintext_total += to_copy;
-			chunk_index++;
 		}
 
 		OPENSSL_cleanse(file_key, sizeof(file_key));

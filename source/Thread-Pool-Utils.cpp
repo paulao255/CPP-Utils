@@ -4,14 +4,9 @@
 #include "Thread-Pool-Utils.hpp"
 #endif
 
-/* C++-Utils namespace: */
 namespace CPP_Utils
 {
-	/***********************************/
-	/* Thread-Pool-Utils constructors: */
-	/***********************************/
 
-	/* Thread-Pool-Utils constructor that creates initial_thread_count worker jthreads: */
 	Thread_Pool_Utils::Thread_Pool_Utils(std::size_t initial_thread_count)
 		: thread_count(initial_thread_count), pending_tasks(0u), active_tasks(0u), stop(false)
 	{
@@ -57,7 +52,6 @@ namespace CPP_Utils
 		}
 	}
 
-	/* Thread-Pool-Utils destructor that stops and joins all worker jthreads (RAII): */
 	Thread_Pool_Utils::~Thread_Pool_Utils()
 	{
 		try
@@ -78,20 +72,15 @@ namespace CPP_Utils
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Thread_Pool_Utils::~Thread_Pool_Utils, failed to stop the thread pool");
 		}
 
-		/* The std::jthread destructor automatically requests stop and joins each worker. */
 		return;
 	}
 
-	/******************************************/
-	/* Thread-Pool-Utils functions:           */
-	/******************************************/
-
-	/* Thread-Pool-Utils worker loop that consumes tasks until a stop is requested: */
 	void Thread_Pool_Utils::worker_thread(std::stop_token stop_token)
 	{
-		for(;;)
+		while(1)
 		{
 			std::function<void()> current_task;
+			bool has_task = false;
 
 			{
 				std::unique_lock<std::mutex> lock(mutex);
@@ -111,51 +100,51 @@ namespace CPP_Utils
 					{
 						return;
 					}
-
-					else
-					{
-						continue;
-					}
 				}
 
-				current_task = std::move(tasks.front());
-				tasks.pop();
-				pending_tasks--;
-				active_tasks++;
+				else
+				{
+					current_task = std::move(tasks.front());
+					tasks.pop();
+					pending_tasks--;
+					active_tasks++;
+					has_task = true;
+				}
 			}
 
-			try
+			if(has_task)
 			{
-				current_task();
-			}
-
-			catch(...)
-			{
-				/* The error callback must never terminate a worker thread by throwing. */
 				try
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Thread_Pool_Utils::worker_thread, an exception was thrown while executing a task");
+					current_task();
 				}
 
 				catch(...)
 				{
+					try
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Thread_Pool_Utils::worker_thread, an exception was thrown while executing a task");
+					}
+
+					catch(...)
+					{
+					}
 				}
-			}
 
-			{
-				std::lock_guard<std::mutex> lock(mutex);
-
-				active_tasks--;
-
-				if(pending_tasks == 0u && active_tasks == 0u)
 				{
-					condition_idle.notify_all();
+					std::lock_guard<std::mutex> lock(mutex);
+
+					active_tasks--;
+
+					if(pending_tasks == 0u && active_tasks == 0u)
+					{
+						condition_idle.notify_all();
+					}
 				}
 			}
 		}
 	}
 
-	/* Thread-Pool-Utils function to enqueue a nullary callable as a task: */
 	bool Thread_Pool_Utils::add_task(std::function<void()> task)
 	{
 		if(!task)
@@ -184,7 +173,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Thread-Pool-Utils function to wait until all pending and active tasks finish: */
 	bool Thread_Pool_Utils::wait()
 	{
 		std::unique_lock<std::mutex> lock(mutex);
@@ -208,7 +196,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Thread-Pool-Utils function to remove all pending tasks from the queue: */
 	bool Thread_Pool_Utils::clear()
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -231,7 +218,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Thread-Pool-Utils function to return the number of pending tasks: */
 	std::size_t Thread_Pool_Utils::get_pending_tasks() const
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -239,7 +225,6 @@ namespace CPP_Utils
 		return pending_tasks;
 	}
 
-	/* Thread-Pool-Utils function to return the number of active tasks: */
 	std::size_t Thread_Pool_Utils::get_active_tasks() const
 	{
 		std::lock_guard<std::mutex> lock(mutex);
@@ -247,13 +232,11 @@ namespace CPP_Utils
 		return active_tasks;
 	}
 
-	/* Thread-Pool-Utils function to return the number of worker threads: */
 	std::size_t Thread_Pool_Utils::get_thread_count() const noexcept
 	{
 		return thread_count;
 	}
 
-	/* Thread-Pool-Utils function to write the number of pending tasks into output: */
 	bool Thread_Pool_Utils::get_pending_tasks(std::size_t *const output) const
 	{
 		if(!output)
@@ -268,7 +251,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Thread-Pool-Utils function to write the number of active tasks into output: */
 	bool Thread_Pool_Utils::get_active_tasks(std::size_t *const output) const
 	{
 		if(!output)
@@ -283,7 +265,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* Thread-Pool-Utils function to write the number of worker threads into output: */
 	bool Thread_Pool_Utils::get_thread_count(std::size_t *const output) const
 	{
 		if(!output)

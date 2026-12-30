@@ -14,11 +14,10 @@
 #include <dlfcn.h>
 #endif
 
-/* C++-Utils namespace: */
 namespace CPP_Utils
 {
 #if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
-	/* Dynamic-Library-Utils function to get the numeric error code of a failed POSIX dynamic library call: */
+	
 	static std::int64_t get_posix_dl_error_code()
 	{
 		if(errno != 0)
@@ -30,11 +29,6 @@ namespace CPP_Utils
 	}
 #endif
 
-	/******************************************/
-	/* Dynamic-Library-Utils private functions: */
-	/******************************************/
-
-	/* Dynamic-Library-Utils function to report a system call error with its numeric error code: */
 	void Dynamic_Library_Utils::report_system_error
 	(
 		const char *const function_name,
@@ -107,7 +101,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Dynamic-Library-Utils function to close the opened dynamic library with a caller name (RAII): */
 	bool Dynamic_Library_Utils::close_library(const char *const function_name)
 	{
 		const char *const safe_function_name = function_name ? function_name : "CPP_Utils::Dynamic_Library_Utils::close";
@@ -170,11 +163,6 @@ namespace CPP_Utils
 		return close_failed;
 	}
 
-	/******************************************/
-	/* Dynamic-Library-Utils constructors:    */
-	/******************************************/
-
-	/* Dynamic-Library-Utils constructor that opens the dynamic library at path: */
 	Dynamic_Library_Utils::Dynamic_Library_Utils(const char *const path)
 		: library(nullptr), initialization_succeeded(false)
 	{
@@ -246,7 +234,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Dynamic-Library-Utils destructor that closes the dynamic library (RAII): */
 	Dynamic_Library_Utils::~Dynamic_Library_Utils()
 	{
 		if(library || initialization_succeeded)
@@ -258,7 +245,7 @@ namespace CPP_Utils
 
 			catch(...)
 			{
-				/* The error callback must never terminate the object by throwing during destruction. */
+				
 				try
 				{
 					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Dynamic_Library_Utils::~Dynamic_Library_Utils, an exception was thrown while closing the dynamic library");
@@ -285,7 +272,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Dynamic-Library-Utils move constructor (transfers dynamic library ownership): */
 	Dynamic_Library_Utils::Dynamic_Library_Utils(Dynamic_Library_Utils &&other) noexcept
 		: library(nullptr), initialization_succeeded(false)
 	{
@@ -309,7 +295,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* Dynamic-Library-Utils move assignment operator (transfers dynamic library ownership): */
 	Dynamic_Library_Utils &Dynamic_Library_Utils::operator=(Dynamic_Library_Utils &&other) noexcept
 	{
 		if(this != &other)
@@ -364,11 +349,6 @@ namespace CPP_Utils
 		return *this;
 	}
 
-	/******************************************/
-	/* Dynamic-Library-Utils functions:       */
-	/******************************************/
-
-	/* Dynamic-Library-Utils function to check whether the constructor initialized successfully: */
 	bool Dynamic_Library_Utils::is_initialized() const noexcept
 	{
 		if(!library || !initialization_succeeded)
@@ -379,13 +359,11 @@ namespace CPP_Utils
 		return true;
 	}
 
-	/* Dynamic-Library-Utils function to close the opened dynamic library manually (idempotent; disarms the destructor): */
 	bool Dynamic_Library_Utils::close()
 	{
 		return close_library("CPP_Utils::Dynamic_Library_Utils::close");
 	}
 
-	/* Dynamic-Library-Utils function to load a function from the opened dynamic library: */
 	bool Dynamic_Library_Utils::load_function
 	(
 		const char *const name,

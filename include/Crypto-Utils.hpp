@@ -35,7 +35,8 @@ namespace CPP_Utils
 
 		static constexpr std::size_t MAGIC_SIZE = 8u;
 		static constexpr std::size_t VERSION_OFFSET = MAGIC_SIZE;
-		static constexpr std::size_t KDF_OFFSET = VERSION_OFFSET + 1u;
+		static constexpr std::size_t VERSION_FIELD = 8u;
+		static constexpr std::size_t KDF_OFFSET = VERSION_OFFSET + VERSION_FIELD;
 		static constexpr std::size_t MEMCOST_OFFSET = KDF_OFFSET + 1u;
 		static constexpr std::size_t ITER_OFFSET = MEMCOST_OFFSET + 4u;
 		static constexpr std::size_t LANES_OFFSET = ITER_OFFSET + 1u;
@@ -56,7 +57,7 @@ namespace CPP_Utils
 		static constexpr std::size_t KEY_SIZE = 32u;
 		static constexpr std::uint32_t MAX_CHUNKS = 0xFFFFFFFFu;
 
-		static constexpr std::uint8_t FORMAT_VERSION = 1u;
+		static constexpr std::uint64_t FORMAT_VERSION = 2026123002ull;
 		static constexpr std::uint8_t KDF_ARGON2ID = 2u;
 		static constexpr std::uint32_t ARGON2_MEMCOST = 262144u; /* 256 MiB, comparavel ao scrypt do age */
 		static constexpr std::uint32_t ARGON2_ITER = 3u;

@@ -24,12 +24,8 @@
 #include <sys/wait.h>
 #endif
 
-/* C++-Utils namespace: */
 namespace CPP_Utils
 {
-	/************************/
-	/* C++-Utils constants: */
-	/************************/
 
 	const char *const CPP_Utils::TERMINAL_BASE = "\x1B[0m";
 	const char *const CPP_Utils::TERMINAL_BOLD = "\x1B[1m";
@@ -60,11 +56,11 @@ namespace CPP_Utils
 	const std::uint8_t CPP_Utils::FLOAT_ROUNDING_MODE_CEIL = 2u;
 	const std::uint8_t CPP_Utils::FLOAT_ROUNDING_MODE_FLOOR = 3u;
 
-	const std::uint64_t CPP_Utils::VERSION_FULL = 2026123001ull;
+	const std::uint64_t CPP_Utils::VERSION_FULL = 2026123002ull;
 	const std::uint64_t CPP_Utils::VERSION_YEAR = 2026ull;
 	const std::uint64_t CPP_Utils::VERSION_MONTH = 12ull;
 	const std::uint64_t CPP_Utils::VERSION_DAY = 30ull;
-	const std::uint64_t CPP_Utils::VERSION_REVISION = 1ull;
+	const std::uint64_t CPP_Utils::VERSION_REVISION = 2ull;
 
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_UNKNOWN = 0u;
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_WINDOWS = 1u;
@@ -77,18 +73,12 @@ namespace CPP_Utils
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_IOS = 8u;
 
 #if defined(_WIN32) || defined(_WIN64)
-	/* C++-Utils flag that indicates whether the Windows console was already initialized: */
+	
 	bool CPP_Utils::is_console_initialized = false;
 
-	/* C++-Utils mutex that synchronizes the one-time Windows console initialization: */
 	std::mutex CPP_Utils::console_mutex;
 #endif
 
-	/************************/
-	/* C++-Utils functions: */
-	/************************/
-
-	/* C++-Utils function to report a system call error with its numeric error code: */
 	void CPP_Utils::report_system_error
 	(
 		const char *const function_name,
@@ -132,7 +122,6 @@ namespace CPP_Utils
 		return;
 	}
 
-	/* C++-Utils constructor that initializes the Windows console and stores the result: */
 	CPP_Utils::CPP_Utils() : initialization_succeeded(false)
 	{
 #if defined(_WIN32) || defined(_WIN64)
@@ -212,7 +201,6 @@ namespace CPP_Utils
 		initialization_succeeded = true;
 	}
 
-	/* C++-Utils function to check whether the constructor initialized successfully: */
 	bool CPP_Utils::is_initialized() const noexcept
 	{
 		return initialization_succeeded;
@@ -266,7 +254,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to recursively create all directories in path: */
 	bool CPP_Utils::directory_create(const std::filesystem::path &path)
 	{
 		if(path.empty())
@@ -306,7 +293,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to move or rename a file or directory (recursive for directories): */
 	bool CPP_Utils::path_move(const std::filesystem::path &source, const std::filesystem::path &destination)
 	{
 		if(source.empty())
@@ -368,7 +354,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to delete a file or an entire directory recursively: */
 	bool CPP_Utils::path_remove(const std::filesystem::path &path)
 	{
 		if(path.empty())
@@ -430,7 +415,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to copy a file or an entire directory recursively, overwriting existing files: */
 	bool CPP_Utils::path_copy(const std::filesystem::path &source, const std::filesystem::path &destination)
 	{
 		if(source.empty())
@@ -496,7 +480,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to check whether a file or directory exists at path, writing the result into exists: */
 	bool CPP_Utils::get_path_exists(const std::filesystem::path &path, bool *const exists)
 	{
 		if(path.empty())
@@ -767,7 +750,6 @@ namespace CPP_Utils
 		return;
 	}
 
-
 	uint16_t CPP_Utils::get_operational_system()
 	{
 #if defined(_WIN32) || defined(_WIN64)
@@ -809,7 +791,6 @@ namespace CPP_Utils
 #endif
 	}
 
-	/* C++-Utils function to validate a date (year, month and day), optionally allowing future dates: */
 	bool CPP_Utils::validate_date
 	(
 		const std::int64_t year,
@@ -899,7 +880,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to open an URL in the default system browser: */
 	bool CPP_Utils::url_open(const char *const url)
 	{
 		if(!url)
@@ -954,7 +934,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to sleep for the given seconds and milliseconds: */
 	bool CPP_Utils::sleep(const std::uint32_t seconds, const std::uint16_t milliseconds)
 	{
 		if(!seconds && !milliseconds)
@@ -999,7 +978,6 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to read a single character from the standard input without waiting for enter: */
 	bool CPP_Utils::scan_character(std::int32_t *const character_output)
 	{
 		if(!character_output)
@@ -1315,7 +1293,6 @@ namespace CPP_Utils
 		}
 	}
 
-	/* C++-Utils function to write a prefix and a typed value into a newly allocated string: */
 	char *CPP_Utils::string_write
 	(
 		const char *const prefix,

@@ -6,12 +6,8 @@
 #include <cmath>
 #include <cfloat>
 
-/* C++-Utils namespace: */
 namespace CPP_Utils
 {
-	/*************************/
-	/* Math-Utils constants: */
-	/*************************/
 
 	const float Math_Utils::PI_FLOAT32 = 3.141592653589793f;
 	const float Math_Utils::E_FLOAT32 = 2.718281828459045f;
@@ -24,10 +20,6 @@ namespace CPP_Utils
 	const double Math_Utils::MINIMUM_CELSIUS_FLOAT64 = -273.15;
 	const double Math_Utils::MINIMUM_FAHRENHEIT_FLOAT64 = -459.67;
 	const double Math_Utils::MINIMUM_KELVIN_FLOAT64 = 0.0;
-
-	/*************************/
-	/* Math-Utils functions: */
-	/*************************/
 
 	bool Math_Utils::generic_summation
 	(
