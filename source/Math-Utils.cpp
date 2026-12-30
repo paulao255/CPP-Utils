@@ -151,7 +151,7 @@ namespace CPP_Utils
 				return true;
 			}
 
-			float previous_counter = type_lower_bound;
+			double previous_counter = type_lower_bound;
 			bool first_counter = true;
 
 			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
@@ -339,7 +339,7 @@ namespace CPP_Utils
 				return true;
 			}
 
-			float previous_counter = type_lower_bound;
+			double previous_counter = type_lower_bound;
 			bool first_counter = true;
 
 			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
@@ -487,7 +487,7 @@ namespace CPP_Utils
 				return true;
 			}
 
-			float previous_counter = 1.0;
+			double previous_counter = 1.0;
 			bool first_counter = true;
 
 			for(counter = 1.0; counter <= type_value; counter++)
@@ -621,7 +621,7 @@ namespace CPP_Utils
 				return true;
 			}
 
-			float previous_counter = 2.0;
+			double previous_counter = 2.0;
 			bool first_counter = true;
 
 			for(counter = 2.0; counter <= type_value; counter++)

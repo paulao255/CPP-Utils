@@ -184,71 +184,68 @@ namespace CPP_Utils
 		/* C++-Utils constructor that initializes the Windows console and stores the result. */
 		CPP_Utils();
 
-		/* C++-Utils destructor. */
-		~CPP_Utils();
-
 		/* C++-Utils function to check whether the constructor initialized successfully. */
 		bool is_initialized() const noexcept;
 
 		/* C++-Utils function to clear a pointer with zeros (clear memory). */
-		void memory_clear(void *const pointer, std::size_t size);
+		static void memory_clear(void *const pointer, std::size_t size);
 
 		/* C++-Utils function to allocate/reallocate memory for a void* variable (pass the address of the variable, &ptr). */
-		bool memory_allocate(void **const pointer, std::size_t size);
+		static bool memory_allocate(void **const pointer, std::size_t size);
 
 		/* C++-Utils function to free memory for a void* variable and set it to nullptr (pass the address of the variable, &ptr). */
-		void memory_free(void **const pointer);
+		static void memory_free(void **const pointer);
 
 		/* C++-Utils function to create a file in the path variable, with the content of content variable. */
-		bool file_create(const std::filesystem::path &path, const char *const content);
+		static bool file_create(const std::filesystem::path &path, const char *const content);
 
 		/* C++-Utils function to recursively create all directories in path. */
-		bool directory_create(const std::filesystem::path &path);
+		static bool directory_create(const std::filesystem::path &path);
 
 		/* C++-Utils function to move or rename a file or directory (recursive for directories). */
-		bool path_move(const std::filesystem::path &source, const std::filesystem::path &destination);
+		static bool path_move(const std::filesystem::path &source, const std::filesystem::path &destination);
 
 		/* C++-Utils function to delete a file or an entire directory recursively. */
-		bool path_remove(const std::filesystem::path &path);
+		static bool path_remove(const std::filesystem::path &path);
 
 		/* C++-Utils function to copy a file or an entire directory recursively, overwriting existing files. */
-		bool path_copy(const std::filesystem::path &source, const std::filesystem::path &destination);
+		static bool path_copy(const std::filesystem::path &source, const std::filesystem::path &destination);
 
 		/* C++-Utils function to check whether a file or directory exists at path, writing the result into exists. */
-		bool get_path_exists(const std::filesystem::path &path, bool *const exists);
+		static bool get_path_exists(const std::filesystem::path &path, bool *const exists);
 
 		/* C++-Utils function to get the current_time returning it on the time_struct pointer. */
-		bool get_current_time(struct std::tm *const time_struct);
+		static bool get_current_time(struct std::tm *const time_struct);
 
 		/* C++-Utils function to clear the standard output. */
-		void clear_standard_output();
+		static void clear_standard_output();
 
 		/* C++-Utils function to clear the standard input. */
-		void clear_standard_input();
+		static void clear_standard_input();
 
 		/* C++-Utils function to read characters until the enter key. */
-		bool scan_enter();
+		static bool scan_enter();
 
 		/* C++-Utils function to get the current operational system returning it to the caller. */
-		std::uint16_t get_operational_system();
+		static std::uint16_t get_operational_system();
 
 		/* C++-Utils function to validate a date (year, month and day), optionally allowing future dates. */
-		bool validate_date(const std::int64_t year, const std::uint8_t month, const std::uint8_t day, const bool is_future_date_valid);
+		static bool validate_date(const std::int64_t year, const std::uint8_t month, const std::uint8_t day, const bool is_future_date_valid);
 
 		/* C++-Utils function to open an URL in the default system browser. */
-		bool url_open(const char *const url);
+		static bool url_open(const char *const url);
 
 		/* C++-Utils function to sleep for the given seconds and milliseconds. */
-		bool sleep(const std::uint32_t seconds, const std::uint16_t milliseconds);
+		static bool sleep(const std::uint32_t seconds, const std::uint16_t milliseconds);
 
 		/* C++-Utils function to read a single character from the standard input without waiting for enter. */
-		bool scan_character(std::int32_t *const character_output);
+		static bool scan_character(std::int32_t *const character_output);
 
 		/* C++-Utils function to read the entire contents of a file and return a null-terminated allocated buffer. */
-		char *read_file(const char *const path);
+		static char *read_file(const char *const path);
 
 		/* C++-Utils function to write a prefix and a typed value into a newly allocated string. */
-		char *string_write
+		static char *string_write
 		(
 			const char *const prefix,
 			const void *const value,
