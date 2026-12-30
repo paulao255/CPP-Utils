@@ -60,21 +60,11 @@ namespace CPP_Utils
 	const std::uint8_t CPP_Utils::FLOAT_ROUNDING_MODE_CEIL = 2u;
 	const std::uint8_t CPP_Utils::FLOAT_ROUNDING_MODE_FLOOR = 3u;
 
-	const std::uint8_t CPP_Utils::MACHINE_BITS =
-#if defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__) || defined(__powerpc64__) || defined(__ppc64__)
-		64u
-#elif defined(_WIN32) || defined(__i386__) || defined(__arm__) || defined(ESP_PLATFORM) || defined(__386__)
-		32u
-#else
-#error "Unknown architecture"
-#endif
-	;
-
-	const std::uint64_t CPP_Utils::VERSION_FULL = 2026122904ull;
+	const std::uint64_t CPP_Utils::VERSION_FULL = 2026123001ull;
 	const std::uint64_t CPP_Utils::VERSION_YEAR = 2026ull;
 	const std::uint64_t CPP_Utils::VERSION_MONTH = 12ull;
-	const std::uint64_t CPP_Utils::VERSION_DAY = 29ull;
-	const std::uint64_t CPP_Utils::VERSION_REVISION = 4ull;
+	const std::uint64_t CPP_Utils::VERSION_DAY = 30ull;
+	const std::uint64_t CPP_Utils::VERSION_REVISION = 1ull;
 
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_UNKNOWN = 0u;
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_WINDOWS = 1u;
@@ -1098,7 +1088,103 @@ namespace CPP_Utils
 		return false;
 	}
 
-	/* C++-Utils function to read the entire contents of a file and return a null-terminated allocated buffer: */
+	bool CPP_Utils::scan_password(char *const output, const std::size_t size, const bool print_asterisks)
+	{
+		if(!output)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::scan_password, the output is a null pointer");
+
+			return true;
+		}
+
+		if(size <= 1u)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::scan_password, the size is too small");
+
+			return true;
+		}
+
+		std::size_t length = 0u;
+
+		while(1)
+		{
+			std::int32_t character = 0;
+
+			if(scan_character(&character))
+			{
+				CPP_Utils cpp_utils;
+
+				cpp_utils.memory_clear(output, size);
+
+				return true;
+			}
+
+			if(character == '\n' || character == '\r')
+			{
+				output[length] = '\0';
+
+				if(print_asterisks)
+				{
+					std::fputc('\n', stdout);
+				}
+
+				return false;
+			}
+
+			else if(character == 8 || character == 127)
+			{
+				if(length > 0u)
+				{
+					length--;
+					output[length] = '\0';
+
+					if(print_asterisks)
+					{
+						std::fputs("\b \b", stdout);
+						std::fflush(stdout);
+					}
+				}
+			}
+
+#if defined(_WIN32) || defined(_WIN64)
+			else if(character == 0 || character == 224)
+			{
+				std::int32_t extended_key = 0;
+
+				if(scan_character(&extended_key))
+				{
+					CPP_Utils cpp_utils;
+
+					cpp_utils.memory_clear(output, size);
+
+					return true;
+				}
+			}
+#endif
+			else if(character >= 32 && character <= 126)
+			{
+				if(length + 1u >= size)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::scan_password, the passphrase is too long");
+
+					CPP_Utils cpp_utils;
+
+					cpp_utils.memory_clear(output, size);
+
+					return true;
+				}
+
+				output[length++] = (char)character;
+
+				if(print_asterisks)
+				{
+					std::fputc('*', stdout);
+					std::fflush(stdout);
+				}
+			}
+		}
+	}
+
 	char *CPP_Utils::read_file(const char *const path)
 	{
 		if(!path)

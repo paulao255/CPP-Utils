@@ -132,9 +132,6 @@ namespace CPP_Utils
 		/* C++-Utils float rounding mode constant to round down (floor). */
 		static const std::uint8_t FLOAT_ROUNDING_MODE_FLOOR;
 
-		/* C++-Utils machine bits constant. */
-		static const std::uint8_t MACHINE_BITS;
-
 		/* C++-Utils version full constant. */
 		static const std::uint64_t VERSION_FULL;
 
@@ -240,6 +237,9 @@ namespace CPP_Utils
 
 		/* C++-Utils function to read a single character from the standard input without waiting for enter. */
 		static bool scan_character(std::int32_t *const character_output);
+
+		/* C++-Utils function to read a password from standard input without echo, optionally masking with asterisks. */
+		static bool scan_password(char *const output, const std::size_t size, const bool print_asterisks);
 
 		/* C++-Utils function to read the entire contents of a file and return a null-terminated allocated buffer. */
 		static char *read_file(const char *const path);

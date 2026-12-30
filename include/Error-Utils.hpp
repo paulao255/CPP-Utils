@@ -21,8 +21,7 @@
 #include <TargetConditionals.h>
 #endif
 
-#if !defined(_WIN32) && \
-		!defined(_WIN64) && \
+#if !defined(_WIN64) && \
 		!defined(__linux__) && \
 		!defined(__ANDROID__) && \
 		!defined(TARGET_OS_OSX) && \
