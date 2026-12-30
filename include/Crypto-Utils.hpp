@@ -25,13 +25,13 @@
 /* C++-Utils namespace: */
 namespace CPP_Utils
 {
-	/* Crypto-Utils main class (thread-safe per instance via internal mutex): */
+	/* Crypto-Utils main class: */
 	class CPP_UTILS_API Crypto_Utils
 	{
 	private:
-		/************************************/
-		/* Crypto-Utils constants:          */
-		/************************************/
+		/***************************/
+		/* Crypto-Utils constants: */
+		/***************************/
 
 		static constexpr std::size_t MAGIC_SIZE = 8u;
 		static constexpr std::size_t VERSION_OFFSET = MAGIC_SIZE;
@@ -57,9 +57,9 @@ namespace CPP_Utils
 		static constexpr std::size_t KEY_SIZE = 32u;
 		static constexpr std::uint32_t MAX_CHUNKS = 0xFFFFFFFFu;
 
-		static constexpr std::uint64_t FORMAT_VERSION = 2026123002ull;
+		static constexpr std::uint64_t FORMAT_VERSION = 2026123003ull;
 		static constexpr std::uint8_t KDF_ARGON2ID = 2u;
-		static constexpr std::uint32_t ARGON2_MEMCOST = 262144u; /* 256 MiB, comparavel ao scrypt do age */
+		static constexpr std::uint32_t ARGON2_MEMCOST = 262144u;
 		static constexpr std::uint32_t ARGON2_ITER = 3u;
 		static constexpr std::uint32_t ARGON2_LANES = 1u;
 		static constexpr std::uint32_t ARGON2_VERSION = 0x13u;
@@ -67,9 +67,9 @@ namespace CPP_Utils
 		static constexpr char EXTENSION[] = ".cppcrypt";
 		static constexpr std::size_t EXTENSION_SIZE = 9u;
 
-		/************************************/
-		/* Crypto-Utils member variables:   */
-		/************************************/
+		/**********************************/
+		/* Crypto-Utils member variables: */
+		/**********************************/
 
 		/* Crypto-Utils OpenSSL AES-256-GCM-SIV cipher (fetched in constructor, freed in destructor). */
 		EVP_CIPHER *cipher_algorithm;
@@ -98,9 +98,9 @@ namespace CPP_Utils
 		/* Crypto-Utils global mutex that serializes process-wide OpenSSL calls (RAND/ERR/fetch). */
 		static std::mutex global_mutex;
 
-		/************************************/
-		/* Crypto-Utils private functions:  */
-		/************************************/
+		/***********************************/
+		/* Crypto-Utils private functions: */
+		/***********************************/
 
 		static void report_system_error
 		(
@@ -225,9 +225,9 @@ namespace CPP_Utils
 		);
 
 	public:
-		/******************************************/
-		/* Crypto-Utils constructors/destructor:  */
-		/******************************************/
+		/*****************************************/
+		/* Crypto-Utils constructors/destructor: */
+		/*****************************************/
 
 		/* Crypto-Utils constructor that fetches AES-256-GCM-SIV and creates the OpenSSL contexts. */
 		Crypto_Utils();
@@ -244,9 +244,9 @@ namespace CPP_Utils
 		/* Crypto-Utils function to check whether the constructor initialized successfully. */
 		bool is_initialized() const noexcept;
 
-		/*************************/
+		/***************************/
 		/* Crypto-Utils functions: */
-		/*************************/
+		/***************************/
 
 		/* Crypto-Utils static function to fill a buffer with random bytes using RAND_priv_bytes. */
 		static bool random_bytes(std::uint8_t *const buffer, const std::size_t size);

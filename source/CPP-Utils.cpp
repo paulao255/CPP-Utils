@@ -56,11 +56,11 @@ namespace CPP_Utils
 	const std::uint8_t CPP_Utils::FLOAT_ROUNDING_MODE_CEIL = 2u;
 	const std::uint8_t CPP_Utils::FLOAT_ROUNDING_MODE_FLOOR = 3u;
 
-	const std::uint64_t CPP_Utils::VERSION_FULL = 2026123002ull;
+	const std::uint64_t CPP_Utils::VERSION_FULL = 2026123003ull;
 	const std::uint64_t CPP_Utils::VERSION_YEAR = 2026ull;
 	const std::uint64_t CPP_Utils::VERSION_MONTH = 12ull;
 	const std::uint64_t CPP_Utils::VERSION_DAY = 30ull;
-	const std::uint64_t CPP_Utils::VERSION_REVISION = 2ull;
+	const std::uint64_t CPP_Utils::VERSION_REVISION = 3ull;
 
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_UNKNOWN = 0u;
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_WINDOWS = 1u;
@@ -1101,10 +1101,8 @@ namespace CPP_Utils
 			{
 				output[length] = '\0';
 
-				if(print_asterisks)
-				{
-					std::fputc('\n', stdout);
-				}
+				std::fputc('\n', stdout);
+				std::fflush(stdout);
 
 				return false;
 			}
