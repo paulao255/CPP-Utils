@@ -7,8 +7,9 @@
 
 namespace CPP_Utils
 {
-	
 	error_callback_t Error_Utils::error_callback_function = Error_Utils::default_error_callback;
+
+	std::mutex Error_Utils::mutex;
 
 	void Error_Utils::default_error_callback
 	(
@@ -31,19 +32,29 @@ namespace CPP_Utils
 			return true;
 		}
 
-		error_callback_function = callback_function;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+
+			error_callback_function = callback_function;
+		}
 
 		return false;
 	}
 
 	error_callback_t Error_Utils::get_error_callback()
 	{
+		std::lock_guard<std::mutex> lock(mutex);
+
 		return error_callback_function;
 	}
 
 	void Error_Utils::set_default_error_callback()
 	{
-		error_callback_function = default_error_callback;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+
+			error_callback_function = default_error_callback;
+		}
 
 		return;
 	}
@@ -55,7 +66,15 @@ namespace CPP_Utils
 		const std::int64_t line
 	)
 	{
-		error_callback_function(error_string ? error_string : "Unknown error", file ? file : "Unknown file", line);
+		error_callback_t callback = nullptr;
+
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+
+			callback = error_callback_function;
+		}
+
+		callback(error_string ? error_string : "Unknown error", file ? file : "Unknown file", line);
 
 		return;
 	}

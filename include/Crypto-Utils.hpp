@@ -53,11 +53,12 @@ namespace CPP_Utils
 		static constexpr std::size_t HEADER_WITH_MAC_SIZE = HEADER_SIZE + MAC_SIZE;
 		static constexpr std::size_t CHUNK_SIZE = 65536u;
 		static constexpr std::size_t TAG_SIZE = 16u;
-		static constexpr std::size_t AAD_SIZE = HEADER_WITH_MAC_SIZE + 4u + 1u;
+		static constexpr std::size_t RECORD_PREFIX_SIZE = 4u;
+		static constexpr std::size_t AAD_SIZE = HEADER_WITH_MAC_SIZE + 4u + RECORD_PREFIX_SIZE + 1u;
 		static constexpr std::size_t KEY_SIZE = 32u;
 		static constexpr std::uint32_t MAX_CHUNKS = 0xFFFFFFFFu;
 
-		static constexpr std::uint64_t FORMAT_VERSION = 2026123003ull;
+		static constexpr std::uint64_t FORMAT_VERSION = 2027010101ull;
 		static constexpr std::uint8_t KDF_ARGON2ID = 2u;
 		static constexpr std::uint32_t ARGON2_MEMCOST = 262144u;
 		static constexpr std::uint32_t ARGON2_ITER = 3u;
@@ -189,6 +190,7 @@ namespace CPP_Utils
 			const std::uint8_t *const header,
 			const std::uint8_t *const header_mac,
 			const std::uint32_t chunk_index,
+			const std::uint32_t record_size,
 			const std::uint8_t is_eof,
 			std::uint8_t *const aad
 		);

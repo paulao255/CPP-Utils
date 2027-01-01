@@ -13,7 +13,7 @@
 #error "FATAL ERROR: !__cplusplus (Not a C++ compiler)."
 #endif
 
-#if __cplusplus < 202302L
+#if __cplusplus < 202302L && !(defined(_MSC_VER) && defined(_MSVC_LANG) && _MSVC_LANG >= 202302L)
 #error "FATAL ERROR: __cplusplus < 202302L (Not a C++23 compiler)"
 #endif
 
@@ -21,7 +21,8 @@
 #include <TargetConditionals.h>
 #endif
 
-#if !defined(_WIN64) && \
+#if !defined(_WIN32) && \
+		!defined(_WIN64) && \
 		!defined(__linux__) && \
 		!defined(__ANDROID__) && \
 		!defined(TARGET_OS_OSX) && \
@@ -49,7 +50,11 @@
 #error "FATAL ERROR: CPP_UTILS_API already defined."
 #else
 #if defined(_WIN32) || defined(_WIN64)
+#if defined(CPP_UTILS_EXPORTS) || defined(CPP_UTILS_COMPILE)
 #define CPP_UTILS_API __declspec(dllexport)
+#else
+#define CPP_UTILS_API __declspec(dllimport)
+#endif
 #elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
 #define CPP_UTILS_API __attribute__((visibility("default")))
 #endif
@@ -66,6 +71,7 @@
 /**************************/
 
 #include <cstdint>
+#include <mutex>
 
 /* C++-Utils namespace: */
 namespace CPP_Utils
@@ -92,12 +98,15 @@ namespace CPP_Utils
 		/* Error-Utils error callback function pointer: */
 		static error_callback_t error_callback_function;
 
+		/* Error-Utils mutex that synchronizes access to the error callback function pointer. */
+		static std::mutex mutex;
+
 	public:
 		/**************************/
 		/* Error-Utils functions: */
 		/**************************/
 
-		/* Error-Utils function to set the error callback function: */
+		/* Error-Utils function to set the error callback function (the callback must remain valid, or be reset, before its module is unloaded). */
 		static bool set_error_callback(const error_callback_t callback_function);
 
 		/* Error-Utils function to get the error callback function: */

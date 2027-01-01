@@ -27,7 +27,7 @@ namespace CPP_Utils
 		const void *const upper_bound,
 		const void *(*const f)(const void *const i, const std::size_t f_element_size),
 		const std::size_t element_size,
-		const void *const result
+		void *const result
 	)
 	{
 		if(!lower_bound)
@@ -62,6 +62,20 @@ namespace CPP_Utils
 		{
 			float type_lower_bound = *(float *)lower_bound;
 			float type_upper_bound = *(float *)upper_bound;
+			if(!std::isfinite(type_lower_bound))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the type_lower_bound is not finite");
+
+				return true;
+			}
+
+			if(!std::isfinite(type_upper_bound))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the type_upper_bound is not finite");
+
+				return true;
+			}
+
 			float accumulator = 0.0f;
 			float counter;
 
@@ -72,21 +86,11 @@ namespace CPP_Utils
 				return true;
 			}
 
-			float previous_counter = type_lower_bound;
-			bool first_counter = true;
+			bool finished = false;
+			counter = type_lower_bound;
 
-			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
+			while(!finished)
 			{
-				if(!first_counter && counter == previous_counter)
-				{
-					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the counter cannot be incremented (precision limit)");
-
-					return true;
-				}
-
-				first_counter = false;
-				previous_counter = counter;
-
 				float current_value = counter;
 				const void *const term_pointer = f((void *)&current_value, element_size);
 
@@ -100,8 +104,21 @@ namespace CPP_Utils
 				else
 				{
 					float type_term = *(float *)term_pointer;
-					float previous_accumulator = accumulator;
+					if(!std::isfinite(type_term))
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the type_term is not finite");
+
+						return true;
+					}
+
 					accumulator += type_term;
+
+					if(!std::isfinite(accumulator))
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the accumulator is not finite");
+
+						return true;
+					}
 
 					if(accumulator > FLT_MAX)
 					{
@@ -116,12 +133,32 @@ namespace CPP_Utils
 
 						return true;
 					}
+				}
 
-					if(previous_accumulator != 0.0f && type_term != 0.0f && accumulator == previous_accumulator && (previous_accumulator > 0.0f ? type_term > 0.0f : type_term < 0.0f))
+				if(counter >= type_upper_bound)
+				{
+					finished = true;
+				}
+
+				else
+				{
+					const float next_counter = counter + 1.0f;
+
+					if(next_counter == counter)
 					{
-						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, overflow");
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the counter cannot be incremented (precision limit)");
 
 						return true;
+					}
+
+					if(next_counter > type_upper_bound)
+					{
+						finished = true;
+					}
+
+					else
+					{
+						counter = next_counter;
 					}
 				}
 			}
@@ -133,6 +170,20 @@ namespace CPP_Utils
 		{
 			double type_lower_bound = *(double *)lower_bound;
 			double type_upper_bound = *(double *)upper_bound;
+			if(!std::isfinite(type_lower_bound))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the type_lower_bound is not finite");
+
+				return true;
+			}
+
+			if(!std::isfinite(type_upper_bound))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the type_upper_bound is not finite");
+
+				return true;
+			}
+
 			double accumulator = 0.0;
 			double counter;
 
@@ -143,21 +194,11 @@ namespace CPP_Utils
 				return true;
 			}
 
-			double previous_counter = type_lower_bound;
-			bool first_counter = true;
+			bool finished = false;
+			counter = type_lower_bound;
 
-			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
+			while(!finished)
 			{
-				if(!first_counter && counter == previous_counter)
-				{
-					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the counter cannot be incremented (precision limit)");
-
-					return true;
-				}
-
-				first_counter = false;
-				previous_counter = counter;
-
 				double current_value = counter;
 				const void *const term_pointer = f((void *)&current_value, element_size);
 
@@ -171,8 +212,21 @@ namespace CPP_Utils
 				else
 				{
 					double type_term = *(double *)term_pointer;
-					double previous_accumulator = accumulator;
+					if(!std::isfinite(type_term))
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the type_term is not finite");
+
+						return true;
+					}
+
 					accumulator += type_term;
+
+					if(!std::isfinite(accumulator))
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the accumulator is not finite");
+
+						return true;
+					}
 
 					if(accumulator > DBL_MAX)
 					{
@@ -187,12 +241,32 @@ namespace CPP_Utils
 
 						return true;
 					}
+				}
 
-					if(previous_accumulator != 0.0 && type_term != 0.0 && accumulator == previous_accumulator && (previous_accumulator > 0.0 ? type_term > 0.0 : type_term < 0.0))
+				if(counter >= type_upper_bound)
+				{
+					finished = true;
+				}
+
+				else
+				{
+					const double next_counter = counter + 1.0;
+
+					if(next_counter == counter)
 					{
-						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, overflow");
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_summation, the counter cannot be incremented (precision limit)");
 
 						return true;
+					}
+
+					if(next_counter > type_upper_bound)
+					{
+						finished = true;
+					}
+
+					else
+					{
+						counter = next_counter;
 					}
 				}
 			}
@@ -216,7 +290,7 @@ namespace CPP_Utils
 		const void *const upper_bound,
 		const void *(*const f)(const void *const i, const std::size_t f_element_size),
 		const std::size_t element_size,
-		const void *const result
+		void *const result
 	)
 	{
 		if(!lower_bound)
@@ -251,6 +325,20 @@ namespace CPP_Utils
 		{
 			float type_lower_bound = *(float *)lower_bound;
 			float type_upper_bound = *(float *)upper_bound;
+			if(!std::isfinite(type_lower_bound))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the type_lower_bound is not finite");
+
+				return true;
+			}
+
+			if(!std::isfinite(type_upper_bound))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the type_upper_bound is not finite");
+
+				return true;
+			}
+
 			float accumulator = 1.0f;
 			float counter;
 
@@ -261,21 +349,11 @@ namespace CPP_Utils
 				return true;
 			}
 
-			float previous_counter = type_lower_bound;
-			bool first_counter = true;
+			bool finished = false;
+			counter = type_lower_bound;
 
-			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
+			while(!finished)
 			{
-				if(!first_counter && counter == previous_counter)
-				{
-					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the counter cannot be incremented (precision limit)");
-
-					return true;
-				}
-
-				first_counter = false;
-				previous_counter = counter;
-
 				float current_value = counter;
 				const void *const term_pointer = f((void *)&current_value, element_size);
 
@@ -289,7 +367,21 @@ namespace CPP_Utils
 				else
 				{
 					float type_term = *(float *)term_pointer;
+					if(!std::isfinite(type_term))
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the type_term is not finite");
+
+						return true;
+					}
+
 					accumulator *= type_term;
+
+					if(!std::isfinite(accumulator))
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the accumulator is not finite");
+
+						return true;
+					}
 
 					if(accumulator > FLT_MAX)
 					{
@@ -312,6 +404,33 @@ namespace CPP_Utils
 						return true;
 					}
 				}
+
+				if(counter >= type_upper_bound)
+				{
+					finished = true;
+				}
+
+				else
+				{
+					const float next_counter = counter + 1.0f;
+
+					if(next_counter == counter)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the counter cannot be incremented (precision limit)");
+
+						return true;
+					}
+
+					if(next_counter > type_upper_bound)
+					{
+						finished = true;
+					}
+
+					else
+					{
+						counter = next_counter;
+					}
+				}
 			}
 
 			*(float *)result = accumulator;
@@ -321,6 +440,20 @@ namespace CPP_Utils
 		{
 			double type_lower_bound = *(double *)lower_bound;
 			double type_upper_bound = *(double *)upper_bound;
+			if(!std::isfinite(type_lower_bound))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the type_lower_bound is not finite");
+
+				return true;
+			}
+
+			if(!std::isfinite(type_upper_bound))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the type_upper_bound is not finite");
+
+				return true;
+			}
+
 			double accumulator = 1.0;
 			double counter;
 
@@ -331,21 +464,11 @@ namespace CPP_Utils
 				return true;
 			}
 
-			double previous_counter = type_lower_bound;
-			bool first_counter = true;
+			bool finished = false;
+			counter = type_lower_bound;
 
-			for(counter = type_lower_bound; counter <= type_upper_bound; counter++)
+			while(!finished)
 			{
-				if(!first_counter && counter == previous_counter)
-				{
-					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the counter cannot be incremented (precision limit)");
-
-					return true;
-				}
-
-				first_counter = false;
-				previous_counter = counter;
-
 				double current_value = counter;
 				const void *const term_pointer = f((void *)&current_value, element_size);
 
@@ -359,7 +482,21 @@ namespace CPP_Utils
 				else
 				{
 					double type_term = *(double *)term_pointer;
+					if(!std::isfinite(type_term))
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the type_term is not finite");
+
+						return true;
+					}
+
 					accumulator *= type_term;
+
+					if(!std::isfinite(accumulator))
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the accumulator is not finite");
+
+						return true;
+					}
 
 					if(accumulator > DBL_MAX)
 					{
@@ -382,6 +519,33 @@ namespace CPP_Utils
 						return true;
 					}
 				}
+
+				if(counter >= type_upper_bound)
+				{
+					finished = true;
+				}
+
+				else
+				{
+					const double next_counter = counter + 1.0;
+
+					if(next_counter == counter)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_product, the counter cannot be incremented (precision limit)");
+
+						return true;
+					}
+
+					if(next_counter > type_upper_bound)
+					{
+						finished = true;
+					}
+
+					else
+					{
+						counter = next_counter;
+					}
+				}
 			}
 
 			*(double *)result = accumulator;
@@ -401,7 +565,7 @@ namespace CPP_Utils
 	(
 		const void *const value,
 		const std::size_t element_size,
-		const void *const result
+		void *const result
 	)
 	{
 		if(!value)
@@ -421,6 +585,13 @@ namespace CPP_Utils
 		if(element_size == 4u)
 		{
 			float type_value = *(float *)value;
+			if(!std::isfinite(type_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the type_value is not finite");
+
+				return true;
+			}
+
 			float accumulator = 0.0f;
 			float counter;
 
@@ -431,22 +602,19 @@ namespace CPP_Utils
 				return true;
 			}
 
-			float previous_counter = 1.0f;
-			bool first_counter = true;
+			bool finished = false;
+			counter = 1.0f;
 
-			for(counter = 1.0f; counter <= type_value; counter++)
+			while(!finished)
 			{
-				if(!first_counter && counter == previous_counter)
+				accumulator += counter;
+
+				if(!std::isfinite(accumulator))
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the counter cannot be incremented (precision limit)");
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the accumulator is not finite");
 
 					return true;
 				}
-
-				first_counter = false;
-				previous_counter = counter;
-
-				accumulator += counter;
 
 				if(accumulator > FLT_MAX)
 				{
@@ -461,6 +629,33 @@ namespace CPP_Utils
 
 					return true;
 				}
+
+				if(counter >= type_value)
+				{
+					finished = true;
+				}
+
+				else
+				{
+					const float next_counter = counter + 1.0f;
+
+					if(next_counter == counter)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the counter cannot be incremented (precision limit)");
+
+						return true;
+					}
+
+					if(next_counter > type_value)
+					{
+						finished = true;
+					}
+
+					else
+					{
+						counter = next_counter;
+					}
+				}
 			}
 
 			*(float *)result = accumulator;
@@ -469,6 +664,13 @@ namespace CPP_Utils
 		else if(element_size == 8u)
 		{
 			double type_value = *(double *)value;
+			if(!std::isfinite(type_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the type_value is not finite");
+
+				return true;
+			}
+
 			double accumulator = 0.0;
 			double counter;
 
@@ -479,22 +681,19 @@ namespace CPP_Utils
 				return true;
 			}
 
-			double previous_counter = 1.0;
-			bool first_counter = true;
+			bool finished = false;
+			counter = 1.0;
 
-			for(counter = 1.0; counter <= type_value; counter++)
+			while(!finished)
 			{
-				if(!first_counter && counter == previous_counter)
+				accumulator += counter;
+
+				if(!std::isfinite(accumulator))
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the counter cannot be incremented (precision limit)");
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the accumulator is not finite");
 
 					return true;
 				}
-
-				first_counter = false;
-				previous_counter = counter;
-
-				accumulator += counter;
 
 				if(accumulator > DBL_MAX)
 				{
@@ -508,6 +707,33 @@ namespace CPP_Utils
 					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the accumulator is less than -DBL_MAX");
 
 					return true;
+				}
+
+				if(counter >= type_value)
+				{
+					finished = true;
+				}
+
+				else
+				{
+					const double next_counter = counter + 1.0;
+
+					if(next_counter == counter)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_termial, the counter cannot be incremented (precision limit)");
+
+						return true;
+					}
+
+					if(next_counter > type_value)
+					{
+						finished = true;
+					}
+
+					else
+					{
+						counter = next_counter;
+					}
 				}
 			}
 
@@ -528,7 +754,7 @@ namespace CPP_Utils
 	(
 		const void *const value,
 		const std::size_t element_size,
-		const void *const result
+		void *const result
 	)
 	{
 		if(!value)
@@ -548,6 +774,13 @@ namespace CPP_Utils
 		if(element_size == 4u)
 		{
 			float type_value = *(float *)value;
+			if(!std::isfinite(type_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the type_value is not finite");
+
+				return true;
+			}
+
 			float accumulator = 1.0f;
 			float counter;
 
@@ -558,22 +791,19 @@ namespace CPP_Utils
 				return true;
 			}
 
-			float previous_counter = 2.0f;
-			bool first_counter = true;
+			bool finished = false;
+			counter = 2.0f;
 
-			for(counter = 2.0f; counter <= type_value; counter++)
+			while(!finished)
 			{
-				if(!first_counter && counter == previous_counter)
+				accumulator *= counter;
+
+				if(!std::isfinite(accumulator))
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the counter cannot be incremented (precision limit)");
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the accumulator is not finite");
 
 					return true;
 				}
-
-				first_counter = false;
-				previous_counter = counter;
-
-				accumulator *= counter;
 
 				if(accumulator > FLT_MAX)
 				{
@@ -595,6 +825,33 @@ namespace CPP_Utils
 
 					return true;
 				}
+
+				if(counter >= type_value)
+				{
+					finished = true;
+				}
+
+				else
+				{
+					const float next_counter = counter + 1.0f;
+
+					if(next_counter == counter)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the counter cannot be incremented (precision limit)");
+
+						return true;
+					}
+
+					if(next_counter > type_value)
+					{
+						finished = true;
+					}
+
+					else
+					{
+						counter = next_counter;
+					}
+				}
 			}
 
 			*(float *)result = accumulator;
@@ -603,6 +860,13 @@ namespace CPP_Utils
 		else if(element_size == 8u)
 		{
 			double type_value = *(double *)value;
+			if(!std::isfinite(type_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the type_value is not finite");
+
+				return true;
+			}
+
 			double accumulator = 1.0;
 			double counter;
 
@@ -613,22 +877,19 @@ namespace CPP_Utils
 				return true;
 			}
 
-			double previous_counter = 2.0;
-			bool first_counter = true;
+			bool finished = false;
+			counter = 2.0;
 
-			for(counter = 2.0; counter <= type_value; counter++)
+			while(!finished)
 			{
-				if(!first_counter && counter == previous_counter)
+				accumulator *= counter;
+
+				if(!std::isfinite(accumulator))
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the counter cannot be incremented (precision limit)");
+					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the accumulator is not finite");
 
 					return true;
 				}
-
-				first_counter = false;
-				previous_counter = counter;
-
-				accumulator *= counter;
 
 				if(accumulator > DBL_MAX)
 				{
@@ -649,6 +910,33 @@ namespace CPP_Utils
 					CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the accumulator is equal to zero");
 
 					return true;
+				}
+
+				if(counter >= type_value)
+				{
+					finished = true;
+				}
+
+				else
+				{
+					const double next_counter = counter + 1.0;
+
+					if(next_counter == counter)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_factorial, the counter cannot be incremented (precision limit)");
+
+						return true;
+					}
+
+					if(next_counter > type_value)
+					{
+						finished = true;
+					}
+
+					else
+					{
+						counter = next_counter;
+					}
 				}
 			}
 
@@ -698,6 +986,27 @@ namespace CPP_Utils
 		{
 			float type_base = *(float *)base;
 			float type_value = *(float *)value;
+			if(!std::isfinite(type_base))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_log_base, the type_base is not finite");
+
+				return true;
+			}
+
+			if(!std::isfinite(type_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_log_base, the type_value is not finite");
+
+				return true;
+			}
+
+			if(!std::isfinite(type_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_log_base, the type_value is not finite");
+
+				return true;
+			}
+
 
 			if(type_base <= 0.0f)
 			{
@@ -720,13 +1029,43 @@ namespace CPP_Utils
 				return true;
 			}
 
-			*(float *)result = (float)(log((double)type_value) / log((double)type_base));
+			const float computed = (float)(log((double)type_value) / log((double)type_base));
+
+			if(!std::isfinite(computed))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_log_base, the logarithm result is not finite");
+
+				return true;
+			}
+
+			*(float *)result = computed;
 		}
 
 		else if(element_size == 8u)
 		{
 			double type_base = *(double *)base;
 			double type_value = *(double *)value;
+			if(!std::isfinite(type_base))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_log_base, the type_base is not finite");
+
+				return true;
+			}
+
+			if(!std::isfinite(type_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_log_base, the type_value is not finite");
+
+				return true;
+			}
+
+			if(!std::isfinite(type_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_log_base, the type_value is not finite");
+
+				return true;
+			}
+
 
 			if(type_base <= 0.0)
 			{
@@ -749,7 +1088,16 @@ namespace CPP_Utils
 				return true;
 			}
 
-			*(double *)result = log(type_value) / log(type_base);
+			const double computed = log(type_value) / log(type_base);
+
+			if(!std::isfinite(computed))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_log_base, the logarithm result is not finite");
+
+				return true;
+			}
+
+			*(double *)result = computed;
 		}
 
 		else
@@ -786,13 +1134,59 @@ namespace CPP_Utils
 		if(element_size == 4u)
 		{
 			float kelvin_value = *(float *)kelvin_value_pointer;
-			*(float *)output = kelvin_value - 273.15f;
+
+			if(!std::isfinite(kelvin_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_celsius, the kelvin_value is not finite");
+
+				return true;
+			}
+
+			if(kelvin_value < MINIMUM_KELVIN_FLOAT32)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_celsius, the kelvin_value is below absolute zero");
+
+				return true;
+			}
+			const float converted = kelvin_value - 273.15f;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_celsius, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(float *)output = converted;
 		}
 
 		else if(element_size == 8u)
 		{
 			double kelvin_value = *(double *)kelvin_value_pointer;
-			*(double *)output = kelvin_value - 273.15;
+
+			if(!std::isfinite(kelvin_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_celsius, the kelvin_value is not finite");
+
+				return true;
+			}
+
+			if(kelvin_value < MINIMUM_KELVIN_FLOAT64)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_celsius, the kelvin_value is below absolute zero");
+
+				return true;
+			}
+			const double converted = kelvin_value - 273.15;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_celsius, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(double *)output = converted;
 		}
 
 		else
@@ -829,13 +1223,59 @@ namespace CPP_Utils
 		if(element_size == 4u)
 		{
 			float kelvin_value = *(float *)kelvin_value_pointer;
-			*(float *)output = kelvin_value * (9.0f / 5.0f) - 459.67f;
+
+			if(!std::isfinite(kelvin_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_fahrenheit, the kelvin_value is not finite");
+
+				return true;
+			}
+
+			if(kelvin_value < MINIMUM_KELVIN_FLOAT32)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_fahrenheit, the kelvin_value is below absolute zero");
+
+				return true;
+			}
+			const float converted = kelvin_value * (9.0f / 5.0f) - 459.67f;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_fahrenheit, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(float *)output = converted;
 		}
 
 		else if(element_size == 8u)
 		{
 			double kelvin_value = *(double *)kelvin_value_pointer;
-			*(double *)output = kelvin_value * (9.0 / 5.0) - 459.67;
+
+			if(!std::isfinite(kelvin_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_fahrenheit, the kelvin_value is not finite");
+
+				return true;
+			}
+
+			if(kelvin_value < MINIMUM_KELVIN_FLOAT64)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_fahrenheit, the kelvin_value is below absolute zero");
+
+				return true;
+			}
+			const double converted = kelvin_value * (9.0 / 5.0) - 459.67;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_kelvin_to_fahrenheit, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(double *)output = converted;
 		}
 
 		else
@@ -872,13 +1312,59 @@ namespace CPP_Utils
 		if(element_size == 4u)
 		{
 			float celsius_value = *(float *)celsius_value_pointer;
-			*(float *)output = celsius_value * (9.0f / 5.0f) + 32.0f;
+
+			if(!std::isfinite(celsius_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_fahrenheit, the celsius_value is not finite");
+
+				return true;
+			}
+
+			if(celsius_value < MINIMUM_CELSIUS_FLOAT32)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_fahrenheit, the celsius_value is below absolute zero");
+
+				return true;
+			}
+			const float converted = celsius_value * (9.0f / 5.0f) + 32.0f;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_fahrenheit, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(float *)output = converted;
 		}
 
 		else if(element_size == 8u)
 		{
 			double celsius_value = *(double *)celsius_value_pointer;
-			*(double *)output = celsius_value * (9.0 / 5.0) + 32.0;
+
+			if(!std::isfinite(celsius_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_fahrenheit, the celsius_value is not finite");
+
+				return true;
+			}
+
+			if(celsius_value < MINIMUM_CELSIUS_FLOAT64)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_fahrenheit, the celsius_value is below absolute zero");
+
+				return true;
+			}
+			const double converted = celsius_value * (9.0 / 5.0) + 32.0;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_fahrenheit, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(double *)output = converted;
 		}
 
 		else
@@ -915,13 +1401,59 @@ namespace CPP_Utils
 		if(element_size == 4u)
 		{
 			float celsius_value = *(float *)celsius_value_pointer;
-			*(float *)output = celsius_value + 273.15f;
+
+			if(!std::isfinite(celsius_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_kelvin, the celsius_value is not finite");
+
+				return true;
+			}
+
+			if(celsius_value < MINIMUM_CELSIUS_FLOAT32)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_kelvin, the celsius_value is below absolute zero");
+
+				return true;
+			}
+			const float converted = celsius_value + 273.15f;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_kelvin, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(float *)output = converted;
 		}
 
 		else if(element_size == 8u)
 		{
 			double celsius_value = *(double *)celsius_value_pointer;
-			*(double *)output = celsius_value + 273.15;
+
+			if(!std::isfinite(celsius_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_kelvin, the celsius_value is not finite");
+
+				return true;
+			}
+
+			if(celsius_value < MINIMUM_CELSIUS_FLOAT64)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_kelvin, the celsius_value is below absolute zero");
+
+				return true;
+			}
+			const double converted = celsius_value + 273.15;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_celsius_to_kelvin, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(double *)output = converted;
 		}
 
 		else
@@ -958,13 +1490,59 @@ namespace CPP_Utils
 		if(element_size == 4u)
 		{
 			float fahrenheit_value = *(float *)fahrenheit_value_pointer;
-			*(float *)output = (fahrenheit_value - 32.0f) * (5.0f / 9.0f);
+
+			if(!std::isfinite(fahrenheit_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_celsius, the fahrenheit_value is not finite");
+
+				return true;
+			}
+
+			if(fahrenheit_value < MINIMUM_FAHRENHEIT_FLOAT32)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_celsius, the fahrenheit_value is below absolute zero");
+
+				return true;
+			}
+			const float converted = (fahrenheit_value - 32.0f) * (5.0f / 9.0f);
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_celsius, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(float *)output = converted;
 		}
 
 		else if(element_size == 8u)
 		{
 			double fahrenheit_value = *(double *)fahrenheit_value_pointer;
-			*(double *)output = (fahrenheit_value - 32.0) * (5.0 / 9.0);
+
+			if(!std::isfinite(fahrenheit_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_celsius, the fahrenheit_value is not finite");
+
+				return true;
+			}
+
+			if(fahrenheit_value < MINIMUM_FAHRENHEIT_FLOAT64)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_celsius, the fahrenheit_value is below absolute zero");
+
+				return true;
+			}
+			const double converted = (fahrenheit_value - 32.0) * (5.0 / 9.0);
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_celsius, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(double *)output = converted;
 		}
 
 		else
@@ -1001,13 +1579,59 @@ namespace CPP_Utils
 		if(element_size == 4u)
 		{
 			float fahrenheit_value = *(float *)fahrenheit_value_pointer;
-			*(float *)output = (fahrenheit_value - 32.0f) * (5.0f / 9.0f) + 273.15f;
+
+			if(!std::isfinite(fahrenheit_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_kelvin, the fahrenheit_value is not finite");
+
+				return true;
+			}
+
+			if(fahrenheit_value < MINIMUM_FAHRENHEIT_FLOAT32)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_kelvin, the fahrenheit_value is below absolute zero");
+
+				return true;
+			}
+			const float converted = (fahrenheit_value - 32.0f) * (5.0f / 9.0f) + 273.15f;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_kelvin, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(float *)output = converted;
 		}
 
 		else if(element_size == 8u)
 		{
 			double fahrenheit_value = *(double *)fahrenheit_value_pointer;
-			*(double *)output = (fahrenheit_value - 32.0) * (5.0 / 9.0) + 273.15;
+
+			if(!std::isfinite(fahrenheit_value))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_kelvin, the fahrenheit_value is not finite");
+
+				return true;
+			}
+
+			if(fahrenheit_value < MINIMUM_FAHRENHEIT_FLOAT64)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_kelvin, the fahrenheit_value is below absolute zero");
+
+				return true;
+			}
+			const double converted = (fahrenheit_value - 32.0) * (5.0 / 9.0) + 273.15;
+
+			if(!std::isfinite(converted))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function Math_Utils::generic_fahrenheit_to_kelvin, the converted temperature is not finite");
+
+				return true;
+			}
+
+			*(double *)output = converted;
 		}
 
 		else

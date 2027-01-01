@@ -211,13 +211,13 @@ namespace CPP_Utils
 		/* C++-Utils function to check whether a file or directory exists at path, writing the result into exists. */
 		static bool get_path_exists(const std::filesystem::path &path, bool *const exists);
 
-		/* C++-Utils function to get the current_time returning it on the time_struct pointer. */
+		/* C++-Utils function to get the current time in standard struct tm format (tm_year since 1900, tm_mon 0-11) on the time_struct pointer. */
 		static bool get_current_time(struct std::tm *const time_struct);
 
 		/* C++-Utils function to clear the standard output. */
 		static void clear_standard_output();
 
-		/* C++-Utils function to clear the standard input. */
+		/* C++-Utils function to clear the standard input; input functions read fd 0 / console directly and must not be mixed with stdio input on the same stream. */
 		static void clear_standard_input();
 
 		/* C++-Utils function to read characters until the enter key. */
@@ -238,13 +238,13 @@ namespace CPP_Utils
 		/* C++-Utils function to read a single character from the standard input without waiting for enter. */
 		static bool scan_character(std::int32_t *const character_output);
 
-		/* C++-Utils function to read a password from standard input without echo, optionally masking with asterisks. */
+		/* C++-Utils function to read a password from standard input without echo, optionally masking with asterisks; on POSIX raw mode stays enabled for the whole entry and terminal settings are restored on exit or on SIGINT/SIGTERM/SIGHUP/SIGTSTP. */
 		static bool scan_password(char *const output, const std::size_t size, const bool print_asterisks);
 
 		/* C++-Utils function to read the entire contents of a file and return a null-terminated allocated buffer. */
 		static char *read_file(const char *const path);
 
-		/* C++-Utils function to write a prefix and a typed value into a newly allocated string. */
+		/* C++-Utils function to write a prefix and a typed value (character, string, signed/unsigned integer or float) into a newly allocated string. */
 		static char *string_write
 		(
 			const char *const prefix,

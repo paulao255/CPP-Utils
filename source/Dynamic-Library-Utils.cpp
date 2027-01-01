@@ -18,14 +18,14 @@ namespace CPP_Utils
 {
 #if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
 	
-	static std::int64_t get_posix_dl_error_code()
+	static std::int64_t get_posix_dl_error_code(const char *const dl_error)
 	{
-		if(errno != 0)
+		if(!dl_error)
 		{
-			return (std::int64_t)errno;
+			dlerror();
 		}
 
-		return -1;
+		return (errno != 0) ? (std::int64_t)errno : -1;
 	}
 #endif
 
@@ -135,9 +135,7 @@ namespace CPP_Utils
 
 		if(dlclose(library) != 0)
 		{
-			const std::int64_t error_code = get_posix_dl_error_code();
-
-			dlerror();
+			const std::int64_t error_code = get_posix_dl_error_code(dlerror());
 
 			report_system_error(safe_function_name, "dlclose", error_code);
 
@@ -150,13 +148,9 @@ namespace CPP_Utils
 		}
 #endif
 
-		if(library)
+		if(!close_failed)
 		{
 			library = nullptr;
-		}
-
-		if(initialization_succeeded)
-		{
 			initialization_succeeded = false;
 		}
 
@@ -206,9 +200,7 @@ namespace CPP_Utils
 
 		if(!library)
 		{
-			const std::int64_t error_code = get_posix_dl_error_code();
-
-			dlerror();
+			const std::int64_t error_code = get_posix_dl_error_code(dlerror());
 
 			report_system_error("CPP_Utils::Dynamic_Library_Utils::Dynamic_Library_Utils", "dlopen", error_code);
 
@@ -429,9 +421,9 @@ namespace CPP_Utils
 			function = dlsym(library, name);
 			error = dlerror();
 
-			if(error || !function)
+			if(error)
 			{
-				const std::int64_t error_code = get_posix_dl_error_code();
+				const std::int64_t error_code = get_posix_dl_error_code(error);
 
 				report_system_error("CPP_Utils::Dynamic_Library_Utils::load_function", "dlsym", error_code);
 
@@ -439,17 +431,7 @@ namespace CPP_Utils
 			}
 #endif
 
-			if(function)
-			{
-				*output = function;
-			}
-
-			else
-			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Dynamic_Library_Utils::load_function, failed to load the function");
-
-				return true;
-			}
+			*output = function;
 		}
 
 		return false;

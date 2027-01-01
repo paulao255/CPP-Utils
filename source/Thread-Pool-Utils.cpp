@@ -37,16 +37,26 @@ namespace CPP_Utils
 
 		catch(...)
 		{
-			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Thread_Pool_Utils::Thread_Pool_Utils, failed to create worker threads");
-
 			{
 				std::lock_guard<std::mutex> lock(mutex);
 
 				stop = true;
+				pending_tasks = 0u;
 			}
 
 			stop_source.request_stop();
 			condition_has_tasks.notify_all();
+			condition_idle.notify_all();
+			thread_count = threads.size();
+
+			try
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Thread_Pool_Utils::Thread_Pool_Utils, failed to create worker threads");
+			}
+
+			catch(...)
+			{
+			}
 
 			return;
 		}
@@ -65,6 +75,7 @@ namespace CPP_Utils
 			stop_source.request_stop();
 			condition_has_tasks.notify_all();
 			condition_idle.notify_all();
+			threads.clear();
 		}
 
 		catch(...)
@@ -94,15 +105,20 @@ namespace CPP_Utils
 					}
 				);
 
-				if(tasks.empty())
+				if(stop || stop_token.stop_requested())
 				{
-					if(stop || stop_token.stop_requested())
+					while(!tasks.empty())
 					{
-						return;
+						tasks.pop();
 					}
+
+					pending_tasks = 0u;
+					condition_idle.notify_all();
+
+					return;
 				}
 
-				else
+				if(!tasks.empty())
 				{
 					current_task = std::move(tasks.front());
 					tasks.pop();

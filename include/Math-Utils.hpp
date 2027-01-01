@@ -62,9 +62,9 @@ namespace CPP_Utils
 		(
 			const void *const lower_bound,
 			const void *const upper_bound,
-			const void *(*const f)(const void *const i, const size_t f_element_size),
-			const size_t element_size,
-			const void *const result
+			const void *(*const f)(const void *const i, const std::size_t f_element_size),
+			const std::size_t element_size,
+			void *const result
 		);
 
 		/* Math-Utils function to calculate the product of a sequence: */
@@ -72,25 +72,25 @@ namespace CPP_Utils
 		(
 			const void *const lower_bound,
 			const void *const upper_bound,
-			const void *(*const f)(const void *const i, const size_t f_element_size),
-			const size_t element_size,
-			const void *const result
+			const void *(*const f)(const void *const i, const std::size_t f_element_size),
+			const std::size_t element_size,
+			void *const result
 		);
 
 		/* Math-Utils function to calculate the termial of a number: */
 		bool generic_termial
 		(
 			const void *const value,
-			const size_t element_size,
-			const void *const result
+			const std::size_t element_size,
+			void *const result
 		);
 
 		/* Math-Utils function to calculate the factorial of a number: */
 		bool generic_factorial
 		(
 			const void *const value,
-			const size_t element_size,
-			const void *const result
+			const std::size_t element_size,
+			void *const result
 		);
 
 		/* Math-Utils function to calculate the logarithm of a number in a given base: */
@@ -98,7 +98,7 @@ namespace CPP_Utils
 		(
 			const void *const base,
 			const void *const value,
-			const size_t element_size,
+			const std::size_t element_size,
 			void *const result
 		);
 
@@ -106,7 +106,7 @@ namespace CPP_Utils
 		bool generic_kelvin_to_celsius
 		(
 			const void *const kelvin_value_pointer,
-			size_t element_size,
+			std::size_t element_size,
 			void *const output
 		);
 
@@ -114,7 +114,7 @@ namespace CPP_Utils
 		bool generic_kelvin_to_fahrenheit
 		(
 			const void *const kelvin_value_pointer,
-			size_t element_size,
+			std::size_t element_size,
 			void *const output
 		);
 
@@ -122,7 +122,7 @@ namespace CPP_Utils
 		bool generic_celsius_to_fahrenheit
 		(
 			const void *const celsius_value_pointer,
-			size_t element_size,
+			std::size_t element_size,
 			void *const output
 		);
 
@@ -130,7 +130,7 @@ namespace CPP_Utils
 		bool generic_celsius_to_kelvin
 		(
 			const void *const celsius_value_pointer,
-			size_t element_size,
+			std::size_t element_size,
 			void *const output
 		);
 
@@ -138,7 +138,7 @@ namespace CPP_Utils
 		bool generic_fahrenheit_to_celsius
 		(
 			const void *const fahrenheit_value_pointer,
-			size_t element_size,
+			std::size_t element_size,
 			void *const output
 		);
 
@@ -146,7 +146,7 @@ namespace CPP_Utils
 		bool generic_fahrenheit_to_kelvin
 		(
 			const void *const fahrenheit_value_pointer,
-			size_t element_size,
+			std::size_t element_size,
 			void *const output
 		);
 	};

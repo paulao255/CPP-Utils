@@ -22,6 +22,7 @@
 #include <queue>
 #include <stop_token>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -48,9 +49,6 @@ namespace CPP_Utils
 		/* Thread-Pool-Utils stop source used to request cancellation of all worker threads. */
 		std::stop_source stop_source;
 
-		/* Thread-Pool-Utils vector that owns the worker jthreads. */
-		std::vector<std::jthread> threads;
-
 		/* Thread-Pool-Utils queue of pending tasks. */
 		std::queue<std::function<void()>> tasks;
 
@@ -65,6 +63,9 @@ namespace CPP_Utils
 
 		/* Thread-Pool-Utils flag that indicates the pool was stopped. */
 		bool stop;
+
+		/* Thread-Pool-Utils vector that owns the worker jthreads (declared last so it is joined before the queue and counters are destroyed). */
+		std::vector<std::jthread> threads;
 
 		/******************************************/
 		/* Thread-Pool-Utils functions:           */
@@ -111,9 +112,16 @@ namespace CPP_Utils
 			(
 				std::function<void()>
 				(
-					[f = std::forward<F>(function), ...task_arguments = std::forward<Args>(arguments)]() mutable
+					[f = std::forward<F>(function), task_arguments = std::tuple<Args...>(std::forward<Args>(arguments)...)]() mutable
 					{
-						std::invoke(f, task_arguments...);
+						std::apply
+						(
+							[&f](Args &&...unpacked_arguments)
+							{
+								std::invoke(f, std::forward<Args>(unpacked_arguments)...);
+							},
+							std::move(task_arguments)
+						);
 					}
 				)
 			);

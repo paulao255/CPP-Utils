@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <system_error>
 #if defined(_WIN32) || defined(_WIN64)
 #define WIN32_LEAN_AND_MEAN
@@ -17,15 +18,398 @@
 #include <direct.h>
 #include <conio.h>
 #elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+#include <signal.h>
 #include <termios.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <fcntl.h>
 #endif
 
 namespace CPP_Utils
 {
+
+	static bool path_exists_with_symlinks
+	(
+		const std::filesystem::path &path,
+		std::error_code &error
+	)
+	{
+		const std::filesystem::file_status status = std::filesystem::symlink_status(path, error);
+
+#if defined(_WIN32) || defined(_WIN64)
+		if(error.value() == 2 || error.value() == 3)
+#else
+		if(error.value() == ENOENT || error.value() == ENOTDIR)
+#endif
+		{
+			error.clear();
+
+			return false;
+		}
+
+		return std::filesystem::exists(status);
+	}
+
+	static bool path_is_within
+	(
+		const std::filesystem::path &candidate,
+		const std::filesystem::path &base
+	)
+	{
+		std::error_code error;
+		const std::filesystem::path canonical_base = std::filesystem::weakly_canonical(base, error);
+
+		if(error)
+		{
+			return true;
+		}
+
+		const std::filesystem::path canonical_candidate = std::filesystem::weakly_canonical(candidate, error);
+
+		if(error)
+		{
+			return true;
+		}
+
+		std::filesystem::path::const_iterator base_iterator = canonical_base.begin();
+		std::filesystem::path::const_iterator candidate_iterator = canonical_candidate.begin();
+
+		while(base_iterator != canonical_base.end())
+		{
+			if(candidate_iterator == canonical_candidate.end() || *candidate_iterator != *base_iterator)
+			{
+				return false;
+			}
+
+			++base_iterator;
+			++candidate_iterator;
+		}
+
+		return true;
+	}
+
+	static bool append_password_character
+	(
+		char *const output,
+		const std::size_t size,
+		std::size_t *const length,
+		const std::int32_t character,
+		const bool print_asterisks
+	)
+	{
+		if(character == '\n' || character == '\r')
+		{
+			return false;
+		}
+
+		if(character == 8 || character == 127)
+		{
+			if(*length > 0u)
+			{
+				(*length)--;
+				CPP_Utils::memory_clear(output + *length, size - *length);
+				output[*length] = '\0';
+
+				if(print_asterisks)
+				{
+					std::fputs("\b \b", stdout);
+					std::fflush(stdout);
+				}
+			}
+
+			return false;
+		}
+
+		if(character >= 32 && character <= 255)
+		{
+			if(*length + 1u >= size)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_password, the passphrase is too long");
+
+				return true;
+			}
+
+			output[(*length)++] = (char)character;
+
+			if(print_asterisks)
+			{
+				std::fputc('*', stdout);
+				std::fflush(stdout);
+			}
+		}
+
+		return false;
+	}
+
+#if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+	static void report_terminal_system_error
+	(
+		const char *const function_name,
+		const char *const call_name,
+		const std::int64_t error_code
+	)
+	{
+		const std::size_t prefix_size =
+			std::strlen("Error in function ") + std::strlen(function_name) +
+			std::strlen(", function ") + std::strlen(call_name) +
+			std::strlen(" failed, error code: ");
+		std::uint64_t absolute_code = (error_code < 0) ? (0ull - (std::uint64_t)error_code) : (std::uint64_t)error_code;
+		std::size_t error_size = 1u;
+
+		while(absolute_code >= 10u)
+		{
+			absolute_code /= 10u;
+			error_size++;
+		}
+
+		if(error_code < 0)
+		{
+			error_size++;
+		}
+
+		char *const prefix = (char *)std::malloc(prefix_size + 1u);
+
+		if(!prefix)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::report_terminal_system_error, function std::malloc failed");
+
+			return;
+		}
+
+		std::sprintf(prefix, "Error in function %s, function %s failed, error code: ", function_name, call_name);
+
+		char *const error_string = CPP_Utils::string_write
+		(
+			prefix,
+			&error_code,
+			sizeof(error_code),
+			CPP_Utils::TYPE_SIGNED_INTEGER,
+			0u,
+			CPP_Utils::FLOAT_ROUNDING_MODE_NONE
+		);
+
+		std::free(prefix);
+
+		if(!error_string)
+		{
+			return;
+		}
+
+		if(std::strlen(error_string) == prefix_size + error_size)
+		{
+			CPP_UTILS_REPORT_ERROR(error_string);
+		}
+
+		else
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::report_terminal_system_error, the error string size is invalid");
+		}
+
+		std::free(error_string);
+
+		return;
+	}
+
+	static struct termios terminal_saved_settings;
+	static struct termios terminal_raw_settings;
+	static struct sigaction terminal_old_handlers[5];
+	static volatile sig_atomic_t terminal_settings_valid = 0;
+	static volatile sig_atomic_t terminal_active = 0;
+
+	static void terminal_signal_handler(const int signal_number)
+	{
+		int slot = -1;
+
+		if(signal_number == SIGINT)
+		{
+			slot = 0;
+		}
+
+		else if(signal_number == SIGTERM)
+		{
+			slot = 1;
+		}
+
+		else if(signal_number == SIGHUP)
+		{
+			slot = 2;
+		}
+
+		else if(signal_number == SIGTSTP)
+		{
+			slot = 3;
+		}
+
+		else if(signal_number == SIGCONT)
+		{
+			slot = 4;
+		}
+
+		if(slot < 0)
+		{
+			return;
+		}
+
+		const struct sigaction previous = terminal_old_handlers[slot];
+
+		if(previous.sa_handler == SIG_IGN)
+		{
+			if(terminal_active && terminal_settings_valid)
+			{
+				tcsetattr(STDIN_FILENO, TCSANOW, &terminal_raw_settings);
+			}
+
+			return;
+		}
+
+		if(slot == 4)
+		{
+			if(terminal_active && terminal_settings_valid)
+			{
+				tcsetattr(STDIN_FILENO, TCSANOW, &terminal_raw_settings);
+			}
+		}
+
+		else if(terminal_settings_valid)
+		{
+			tcsetattr(STDIN_FILENO, TCSANOW, &terminal_saved_settings);
+		}
+
+		sigaction(signal_number, &previous, nullptr);
+		raise(signal_number);
+
+		return;
+	}
+
+	struct terminal_guard
+	{
+		bool active;
+
+		terminal_guard() : active(false)
+		{
+		}
+
+		~terminal_guard()
+		{
+			restore();
+
+			return;
+		}
+
+		terminal_guard(const terminal_guard &) = delete;
+		terminal_guard &operator=(const terminal_guard &) = delete;
+
+		bool enter()
+		{
+			const int signals[5] = { SIGINT, SIGTERM, SIGHUP, SIGTSTP, SIGCONT };
+
+			if(terminal_active)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::terminal_guard::enter, the terminal is already in raw mode");
+
+				return true;
+			}
+
+			errno = 0;
+
+			if(tcgetattr(STDIN_FILENO, &terminal_saved_settings) == -1)
+			{
+				report_terminal_system_error("CPP_Utils::terminal_guard::enter", "tcgetattr", (std::int64_t)errno);
+
+				return true;
+			}
+
+			terminal_raw_settings = terminal_saved_settings;
+			terminal_raw_settings.c_lflag &= (tcflag_t) ~(ICANON | ECHO | ECHOE | ECHOK | ECHONL | ISIG | IEXTEN);
+			terminal_raw_settings.c_iflag &= (tcflag_t) ~(IXON | ICRNL);
+			terminal_raw_settings.c_cc[VMIN] = 1;
+			terminal_raw_settings.c_cc[VTIME] = 0;
+
+			errno = 0;
+
+			if(tcsetattr(STDIN_FILENO, TCSANOW, &terminal_raw_settings) == -1)
+			{
+				report_terminal_system_error("CPP_Utils::terminal_guard::enter", "tcsetattr", (std::int64_t)errno);
+
+				return true;
+			}
+
+			terminal_settings_valid = 1;
+			terminal_active = 1;
+
+			for(int slot = 0; slot < 5; slot++)
+			{
+				struct sigaction action;
+
+				std::memset(&action, 0, sizeof(action));
+				action.sa_handler = terminal_signal_handler;
+				sigemptyset(&action.sa_mask);
+				action.sa_flags = 0;
+
+				errno = 0;
+
+				if(sigaction(signals[slot], &action, &terminal_old_handlers[slot]) == -1)
+				{
+					const std::int64_t error_code = (std::int64_t)errno;
+
+					for(int installed = 0; installed < slot; installed++)
+					{
+						sigaction(signals[installed], &terminal_old_handlers[installed], nullptr);
+					}
+
+					terminal_settings_valid = 0;
+					terminal_active = 0;
+					tcsetattr(STDIN_FILENO, TCSANOW, &terminal_saved_settings);
+					report_terminal_system_error("CPP_Utils::terminal_guard::enter", "sigaction", error_code);
+
+					return true;
+				}
+			}
+
+			active = true;
+
+			return false;
+		}
+
+		void restore()
+		{
+			if(!active)
+			{
+				return;
+			}
+
+			const int signals[5] = { SIGINT, SIGTERM, SIGHUP, SIGTSTP, SIGCONT };
+
+			terminal_settings_valid = 0;
+			terminal_active = 0;
+
+			for(int slot = 0; slot < 5; slot++)
+			{
+				sigaction(signals[slot], &terminal_old_handlers[slot], nullptr);
+			}
+
+			errno = 0;
+
+			if(tcsetattr(STDIN_FILENO, TCSANOW, &terminal_saved_settings) == -1)
+			{
+				try
+				{
+					report_terminal_system_error("CPP_Utils::terminal_guard::restore", "tcsetattr", (std::int64_t)errno);
+				}
+
+				catch(...)
+				{
+				}
+			}
+
+			active = false;
+
+			return;
+		}
+	};
+#endif
 
 	const char *const CPP_Utils::TERMINAL_BASE = "\x1B[0m";
 	const char *const CPP_Utils::TERMINAL_BOLD = "\x1B[1m";
@@ -56,11 +440,11 @@ namespace CPP_Utils
 	const std::uint8_t CPP_Utils::FLOAT_ROUNDING_MODE_CEIL = 2u;
 	const std::uint8_t CPP_Utils::FLOAT_ROUNDING_MODE_FLOOR = 3u;
 
-	const std::uint64_t CPP_Utils::VERSION_FULL = 2026123003ull;
-	const std::uint64_t CPP_Utils::VERSION_YEAR = 2026ull;
-	const std::uint64_t CPP_Utils::VERSION_MONTH = 12ull;
-	const std::uint64_t CPP_Utils::VERSION_DAY = 30ull;
-	const std::uint64_t CPP_Utils::VERSION_REVISION = 3ull;
+	const std::uint64_t CPP_Utils::VERSION_FULL = 2027010101ull;
+	const std::uint64_t CPP_Utils::VERSION_YEAR = 2027ull;
+	const std::uint64_t CPP_Utils::VERSION_MONTH = 1ull;
+	const std::uint64_t CPP_Utils::VERSION_DAY = 1ull;
+	const std::uint64_t CPP_Utils::VERSION_REVISION = 1ull;
 
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_UNKNOWN = 0u;
 	const std::uint16_t CPP_Utils::OPERATIONAL_SYSTEM_WINDOWS = 1u;
@@ -125,39 +509,21 @@ namespace CPP_Utils
 	CPP_Utils::CPP_Utils() : initialization_succeeded(false)
 	{
 #if defined(_WIN32) || defined(_WIN64)
-		bool already_initialized = false;
 		const char *failed_call = nullptr;
 		std::int64_t error_code = 0;
 
 		{
 			std::lock_guard<std::mutex> lock(console_mutex);
 
-			if(is_console_initialized)
-			{
-				already_initialized = true;
-			}
-
-			else
+			if(!is_console_initialized)
 			{
 				HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
 
-				if(hOut == INVALID_HANDLE_VALUE || !hOut)
-				{
-					failed_call = "GetStdHandle";
-					error_code = (std::int64_t)GetLastError();
-				}
-
-				else
+				if(hOut != INVALID_HANDLE_VALUE && hOut)
 				{
 					DWORD mode = 0u;
 
-					if(!GetConsoleMode(hOut, &mode))
-					{
-						failed_call = "GetConsoleMode";
-						error_code = (std::int64_t)GetLastError();
-					}
-
-					else
+					if(GetConsoleMode(hOut, &mode))
 					{
 						mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
 
@@ -172,29 +538,16 @@ namespace CPP_Utils
 							failed_call = "SetConsoleOutputCP";
 							error_code = (std::int64_t)GetLastError();
 						}
-
-						else
-						{
-							is_console_initialized = true;
-							initialization_succeeded = true;
-						}
 					}
 				}
+
+				is_console_initialized = true;
 			}
-		}
-
-		if(already_initialized)
-		{
-			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils, C++-Utils is already initialized");
-
-			return;
 		}
 
 		if(failed_call)
 		{
 			report_system_error("CPP_Utils::CPP_Utils", failed_call, error_code);
-
-			return;
 		}
 #endif
 
@@ -208,6 +561,20 @@ namespace CPP_Utils
 
 	bool CPP_Utils::file_create(const std::filesystem::path &path, const char *const content)
 	{
+		if(path.empty())
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::file_create, the path is empty");
+
+			return true;
+		}
+
+		if(path.string().find('\0') != std::string::npos)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::file_create, the path contains a null character");
+
+			return true;
+		}
+
 		try
 		{
 			if(path.has_parent_path())
@@ -223,7 +590,11 @@ namespace CPP_Utils
 			return true;
 		}
 
-		std::FILE *file = std::fopen(path.string().c_str(), "w");
+		#if defined(_WIN32) || defined(_WIN64)
+		std::FILE *file = std::fopen(path.c_str(), L"w");
+#else
+		std::FILE *file = std::fopen(path.c_str(), "w");
+#endif
 
 		if(!file)
 		{
@@ -309,12 +680,19 @@ namespace CPP_Utils
 			return true;
 		}
 
+		if(path_is_within(destination, source))
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_move, the destination is inside the source");
+
+			return true;
+		}
+
 		std::error_code error;
-		const bool source_exists = std::filesystem::exists(source, error);
+		const bool source_exists = path_exists_with_symlinks(source, error);
 
 		if(error)
 		{
-			report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::exists", (std::int64_t)error.value());
+			report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::symlink_status", (std::int64_t)error.value());
 
 			return true;
 		}
@@ -330,16 +708,40 @@ namespace CPP_Utils
 
 		if(error)
 		{
-			report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::rename", (std::int64_t)error.value());
+			bool cross_device = false;
 
-			return true;
+#if defined(_WIN32) || defined(_WIN64)
+			cross_device = (error.value() == ERROR_NOT_SAME_DEVICE);
+#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+			cross_device = (error.value() == EXDEV);
+#endif
+
+			if(cross_device)
+			{
+				if(path_copy(source, destination))
+				{
+					return true;
+				}
+
+				if(path_remove(source))
+				{
+					return true;
+				}
+			}
+
+			else
+			{
+				report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::rename", (std::int64_t)error.value());
+
+				return true;
+			}
 		}
 
-		const bool destination_exists = std::filesystem::exists(destination, error);
+		const bool destination_exists = path_exists_with_symlinks(destination, error);
 
 		if(error)
 		{
-			report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::exists", (std::int64_t)error.value());
+			report_system_error("CPP_Utils::CPP_Utils::path_move", "std::filesystem::symlink_status", (std::int64_t)error.value());
 
 			return true;
 		}
@@ -364,11 +766,11 @@ namespace CPP_Utils
 		}
 
 		std::error_code error;
-		const bool exists = std::filesystem::exists(path, error);
+		const bool exists = path_exists_with_symlinks(path, error);
 
 		if(error)
 		{
-			report_system_error("CPP_Utils::CPP_Utils::path_remove", "std::filesystem::exists", (std::int64_t)error.value());
+			report_system_error("CPP_Utils::CPP_Utils::path_remove", "std::filesystem::symlink_status", (std::int64_t)error.value());
 
 			return true;
 		}
@@ -396,11 +798,11 @@ namespace CPP_Utils
 			return true;
 		}
 
-		const bool still_exists = std::filesystem::exists(path, error);
+		const bool still_exists = path_exists_with_symlinks(path, error);
 
 		if(error)
 		{
-			report_system_error("CPP_Utils::CPP_Utils::path_remove", "std::filesystem::exists", (std::int64_t)error.value());
+			report_system_error("CPP_Utils::CPP_Utils::path_remove", "std::filesystem::symlink_status", (std::int64_t)error.value());
 
 			return true;
 		}
@@ -431,12 +833,19 @@ namespace CPP_Utils
 			return true;
 		}
 
+		if(path_is_within(destination, source))
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::path_copy, the destination is inside the source");
+
+			return true;
+		}
+
 		std::error_code error;
-		const bool source_exists = std::filesystem::exists(source, error);
+		const bool source_exists = path_exists_with_symlinks(source, error);
 
 		if(error)
 		{
-			report_system_error("CPP_Utils::CPP_Utils::path_copy", "std::filesystem::exists", (std::int64_t)error.value());
+			report_system_error("CPP_Utils::CPP_Utils::path_copy", "std::filesystem::symlink_status", (std::int64_t)error.value());
 
 			return true;
 		}
@@ -450,7 +859,8 @@ namespace CPP_Utils
 
 		const std::filesystem::copy_options options =
 			std::filesystem::copy_options::recursive |
-			std::filesystem::copy_options::overwrite_existing;
+			std::filesystem::copy_options::overwrite_existing |
+			std::filesystem::copy_options::copy_symlinks;
 
 		std::filesystem::copy(source, destination, options, error);
 
@@ -461,11 +871,11 @@ namespace CPP_Utils
 			return true;
 		}
 
-		const bool destination_exists = std::filesystem::exists(destination, error);
+		const bool destination_exists = path_exists_with_symlinks(destination, error);
 
 		if(error)
 		{
-			report_system_error("CPP_Utils::CPP_Utils::path_copy", "std::filesystem::exists", (std::int64_t)error.value());
+			report_system_error("CPP_Utils::CPP_Utils::path_copy", "std::filesystem::symlink_status", (std::int64_t)error.value());
 
 			return true;
 		}
@@ -497,11 +907,11 @@ namespace CPP_Utils
 		}
 
 		std::error_code error;
-		const bool path_exists = std::filesystem::exists(path, error);
+		const bool path_exists = path_exists_with_symlinks(path, error);
 
 		if(error)
 		{
-			report_system_error("CPP_Utils::CPP_Utils::get_path_exists", "std::filesystem::exists", (std::int64_t)error.value());
+			report_system_error("CPP_Utils::CPP_Utils::get_path_exists", "std::filesystem::symlink_status", (std::int64_t)error.value());
 
 			return true;
 		}
@@ -606,7 +1016,7 @@ namespace CPP_Utils
 		return pointer;
 	}
 
-	size_t CPP_Utils::memory_handle::get_size() const noexcept
+	std::size_t CPP_Utils::memory_handle::get_size() const noexcept
 	{
 		return size;
 	}
@@ -648,9 +1058,6 @@ namespace CPP_Utils
 					return true;
 				}
 #endif
-
-				time_struct->tm_year += 1900;
-				time_struct->tm_mon += 1;
 			}
 		}
 
@@ -666,26 +1073,75 @@ namespace CPP_Utils
 
 	void CPP_Utils::clear_standard_input()
 	{
-		signed int characters = std::getchar();
-
-		while(characters != '\n' && characters != EOF)
+#if defined(_WIN32) || defined(_WIN64)
+		while(_kbhit())
 		{
-			characters = std::getchar();
+			const signed int characters = _getch();
+
+			if(characters == EOF || characters == '\r' || characters == '\n')
+			{
+				return;
+			}
 		}
+#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+		char keyword;
+		ssize_t result = read(STDIN_FILENO, &keyword, 1u);
+
+		while(result > 0 && keyword != '\n')
+		{
+			result = read(STDIN_FILENO, &keyword, 1u);
+		}
+#endif
 
 		return;
 	}
 
 	bool CPP_Utils::scan_enter()
 	{
-		CPP_Utils::clear_standard_input();
+#if defined(_WIN32) || defined(_WIN64)
+		signed int characters = _getch();
 
-		if(std::getchar() == EOF)
+		while(characters != '\r' && characters != '\n' && characters != EOF)
 		{
-			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_enter, function std::getchar failed");
+			characters = _getch();
+		}
+
+		if(characters == EOF)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_enter, function _getch failed, EOF");
 
 			return true;
 		}
+#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+		char keyword;
+		ssize_t result = read(STDIN_FILENO, &keyword, 1u);
+		bool found_newline = false;
+
+		while(result > 0 && !found_newline)
+		{
+			found_newline = (keyword == '\n');
+
+			if(!found_newline)
+			{
+				result = read(STDIN_FILENO, &keyword, 1u);
+			}
+		}
+
+		if(result <= 0)
+		{
+			if(result < 0)
+			{
+				report_system_error("CPP_Utils::scan_enter", "read", (std::int64_t)errno);
+			}
+
+			else
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_enter, function read failed, EOF");
+			}
+
+			return true;
+		}
+#endif
 
 		return false;
 	}
@@ -782,9 +1238,9 @@ namespace CPP_Utils
 		{
 			return OPERATIONAL_SYSTEM_LINUX_NO_GRAPHICS;
 		}
-#elif defined(TARGET_OS_OSX)
+#elif defined(TARGET_OS_OSX) && TARGET_OS_OSX
 		return OPERATIONAL_SYSTEM_MACOS;
-#elif defined(TARGET_OS_IOS)
+#elif defined(TARGET_OS_IOS) && TARGET_OS_IOS
 		return OPERATIONAL_SYSTEM_IOS;
 #else
 		return OPERATIONAL_SYSTEM_UNKNOWN;
@@ -866,9 +1322,12 @@ namespace CPP_Utils
 					return true;
 				}
 
-				if(year > current_date.tm_year ||
-					(year == current_date.tm_year && month > current_date.tm_mon) ||
-					(year == current_date.tm_year && month == current_date.tm_mon && day > current_date.tm_mday))
+				const std::int64_t current_year = (std::int64_t)current_date.tm_year + 1900;
+				const std::uint8_t current_month = (std::uint8_t)(current_date.tm_mon + 1);
+
+				if(year > current_year ||
+					(year == current_year && month > current_month) ||
+					(year == current_year && month == current_month && day > current_date.tm_mday))
 				{
 					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::validate_date, date is greater than current date");
 
@@ -901,11 +1360,36 @@ namespace CPP_Utils
 				return true;
 			}
 #elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
-			pid_t pid = fork();
+			int status_pipe[2] = { -1, -1 };
+
+			if(pipe(status_pipe) == -1)
+			{
+				report_system_error("CPP_Utils::url_open", "pipe", (std::int64_t)errno);
+
+				return true;
+			}
+
+			if(fcntl(status_pipe[1], F_SETFD, FD_CLOEXEC) == -1)
+			{
+				const std::int64_t error_code = (std::int64_t)errno;
+
+				close(status_pipe[0]);
+				close(status_pipe[1]);
+				report_system_error("CPP_Utils::url_open", "fcntl", error_code);
+
+				return true;
+			}
+
+			errno = 0;
+			const pid_t pid = fork();
 
 			if(pid == -1)
 			{
-				report_system_error("CPP_Utils::url_open", "fork", (std::int64_t)errno);
+				const std::int64_t error_code = (std::int64_t)errno;
+
+				close(status_pipe[0]);
+				close(status_pipe[1]);
+				report_system_error("CPP_Utils::url_open", "fork", error_code);
 
 				return true;
 			}
@@ -919,15 +1403,102 @@ namespace CPP_Utils
 
 #if defined(__linux__) || defined(__ANDROID__)
 				arguments[0] = "xdg-open";
-				execv("/usr/bin/xdg-open", (char *const *)arguments);
-#elif defined(__APPLE__)
+#else
 				arguments[0] = "open";
-				execv("/usr/bin/open", (char *const *)arguments);
 #endif
+				close(status_pipe[0]);
+				execvp(arguments[0], (char *const *)arguments);
+
+				const int launch_error = errno;
+				std::size_t written = 0u;
+				bool write_failed = false;
+
+				while(written < sizeof(launch_error) && !write_failed)
+				{
+					const ssize_t result = write(status_pipe[1], (const char *)&launch_error + written, sizeof(launch_error) - written);
+
+					if(result > 0)
+					{
+						written += (std::size_t)result;
+					}
+
+					else if(result < 0 && errno == EINTR)
+					{
+						errno = 0;
+					}
+
+					else
+					{
+						write_failed = true;
+					}
+				}
+
+				close(status_pipe[1]);
 				_exit(1);
 			}
 
-			waitpid(pid, nullptr, 0);
+			close(status_pipe[1]);
+			int launch_error = 0;
+			std::size_t read_size = 0u;
+			bool read_failed = false;
+			bool eof_found = false;
+
+			while(read_size < sizeof(launch_error) && !read_failed && !eof_found)
+			{
+				const ssize_t result = read(status_pipe[0], (char *)&launch_error + read_size, sizeof(launch_error) - read_size);
+
+				if(result > 0)
+				{
+					read_size += (std::size_t)result;
+				}
+
+				else if(result == 0)
+				{
+					eof_found = true;
+				}
+
+				else if(errno == EINTR)
+				{
+					errno = 0;
+				}
+
+				else
+				{
+					read_failed = true;
+				}
+			}
+
+			const std::int64_t read_error = (std::int64_t)errno;
+
+			close(status_pipe[0]);
+
+			if(read_failed)
+			{
+				report_system_error("CPP_Utils::url_open", "read", read_error);
+
+				return true;
+			}
+
+			if(read_size > 0u)
+			{
+				int status = 0;
+				pid_t waited = -1;
+				bool wait_failed = false;
+
+				while(waited != pid && !wait_failed)
+				{
+					waited = waitpid(pid, &status, 0);
+
+					if(waited != pid && errno != EINTR)
+					{
+						wait_failed = true;
+					}
+				}
+
+				report_system_error("CPP_Utils::url_open", "execvp", (std::int64_t)launch_error);
+
+				return true;
+			}
 #endif
 		}
 
@@ -960,18 +1531,28 @@ namespace CPP_Utils
 
 		Sleep((DWORD)seconds * 1000u + (DWORD)milliseconds);
 #elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
-		if(seconds > 0u && ::sleep(seconds) > 0)
+		struct timespec requested;
+		struct timespec remaining;
+
+		requested.tv_sec = (time_t)seconds;
+		requested.tv_nsec = (long)milliseconds * 1000000L;
+		remaining = requested;
+
+		while(1)
 		{
-			report_system_error("CPP_Utils::sleep", "sleep", (std::int64_t)errno);
+			errno = 0;
 
-			return true;
-		}
+			if(nanosleep(&remaining, &remaining) == 0)
+			{
+				return false;
+			}
 
-		if(milliseconds > 0u && usleep((useconds_t)(milliseconds * 1000u)) == -1)
-		{
-			report_system_error("CPP_Utils::sleep", "usleep", (std::int64_t)errno);
+			if(errno != EINTR)
+			{
+				report_system_error("CPP_Utils::sleep", "nanosleep", (std::int64_t)errno);
 
-			return true;
+				return true;
+			}
 		}
 #endif
 
@@ -990,8 +1571,45 @@ namespace CPP_Utils
 		else
 		{
 #if defined(_WIN32) || defined(_WIN64)
-			*character_output = _getch();
+			const signed int keyword = _getch();
+
+			if(keyword == EOF)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_character, function _getch failed, EOF");
+
+				return true;
+			}
+
+			*character_output = keyword;
 #elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+			if(terminal_active)
+			{
+				unsigned char keyword = 0u;
+				errno = 0;
+				const ssize_t result = read(STDIN_FILENO, (void *)&keyword, 1u);
+
+				if(result <= 0)
+				{
+					const std::int64_t error_code = (std::int64_t)errno;
+
+					if(result == 0)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_character, function read failed, EOF");
+					}
+
+					else
+					{
+						report_system_error("CPP_Utils::scan_character", "read", error_code);
+					}
+
+					return true;
+				}
+
+				*character_output = (std::int32_t)keyword;
+
+				return false;
+			}
+
 			struct termios old_terminal;
 
 			if(tcgetattr(STDIN_FILENO, &old_terminal) == -1)
@@ -1018,7 +1636,7 @@ namespace CPP_Utils
 
 				else
 				{
-					char keyword;
+					unsigned char keyword;
 					const ssize_t result = read(STDIN_FILENO, (void *)&keyword, 1u);
 
 					if(!result)
@@ -1070,95 +1688,124 @@ namespace CPP_Utils
 	{
 		if(!output)
 		{
-			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::scan_password, the output is a null pointer");
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_password, the output is a null pointer");
 
 			return true;
 		}
 
 		if(size <= 1u)
 		{
-			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::scan_password, the size is too small");
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_password, the size is too small");
 
 			return true;
 		}
 
 		std::size_t length = 0u;
 
+#if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+		terminal_guard guard;
+
+		if(guard.enter())
+		{
+			CPP_Utils::memory_clear(output, size);
+
+			return true;
+		}
+
 		while(1)
 		{
-			std::int32_t character = 0;
+			unsigned char keyword = 0u;
+			errno = 0;
+			const ssize_t result = read(STDIN_FILENO, (void *)&keyword, 1u);
 
-			if(scan_character(&character))
+			if(result <= 0)
 			{
-				CPP_Utils cpp_utils;
+				const std::int64_t error_code = (std::int64_t)errno;
 
-				cpp_utils.memory_clear(output, size);
+				guard.restore();
+				CPP_Utils::memory_clear(output, size);
+
+				if(result == 0)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::scan_password, function read failed, EOF");
+				}
+
+				else
+				{
+					report_system_error("CPP_Utils::scan_password", "read", error_code);
+				}
+
+				return true;
+			}
+
+			const std::int32_t character = (std::int32_t)keyword;
+
+			if(append_password_character(output, size, &length, character, print_asterisks))
+			{
+				guard.restore();
+				CPP_Utils::memory_clear(output, size);
 
 				return true;
 			}
 
 			if(character == '\n' || character == '\r')
 			{
+				CPP_Utils::memory_clear(output + length, size - length);
 				output[length] = '\0';
+				guard.restore();
 
 				std::fputc('\n', stdout);
 				std::fflush(stdout);
 
 				return false;
 			}
+		}
+#else
+		while(1)
+		{
+			std::int32_t character = 0;
 
-			else if(character == 8 || character == 127)
+			if(scan_character(&character))
 			{
-				if(length > 0u)
-				{
-					length--;
-					output[length] = '\0';
+				CPP_Utils::memory_clear(output, size);
 
-					if(print_asterisks)
-					{
-						std::fputs("\b \b", stdout);
-						std::fflush(stdout);
-					}
-				}
+				return true;
 			}
 
-#if defined(_WIN32) || defined(_WIN64)
-			else if(character == 0 || character == 224)
+			if(character == 0 || character == 224)
 			{
 				std::int32_t extended_key = 0;
 
 				if(scan_character(&extended_key))
 				{
-					CPP_Utils cpp_utils;
-
-					cpp_utils.memory_clear(output, size);
+					CPP_Utils::memory_clear(output, size);
 
 					return true;
 				}
 			}
-#endif
-			else if(character >= 32 && character <= 126)
+
+			else
 			{
-				if(length + 1u >= size)
+				if(append_password_character(output, size, &length, character, print_asterisks))
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::CPP_Utils::scan_password, the passphrase is too long");
-
-					CPP_Utils cpp_utils;
-
-					cpp_utils.memory_clear(output, size);
+					CPP_Utils::memory_clear(output, size);
 
 					return true;
 				}
 
-				output[length++] = (char)character;
-
-				if(print_asterisks)
+				if(character == '\n' || character == '\r')
 				{
-					std::fputc('*', stdout);
+					CPP_Utils::memory_clear(output + length, size - length);
+					output[length] = '\0';
+
+					std::fputc('\n', stdout);
 					std::fflush(stdout);
+
+					return false;
 				}
 			}
 		}
+#endif
 	}
 
 	char *CPP_Utils::read_file(const char *const path)
@@ -1170,125 +1817,108 @@ namespace CPP_Utils
 			return nullptr;
 		}
 
-		else
+		errno = 0;
+		std::FILE *const file = std::fopen(path, "rb");
+
+		if(!file)
 		{
-			std::FILE *const file = std::fopen(path, "rb");
+			report_system_error("CPP_Utils::read_file", "fopen", (std::int64_t)errno);
 
-			if(!file)
+			return nullptr;
+		}
+
+		std::size_t capacity = 4096u;
+		std::size_t size = 0u;
+		char *buffer = (char *)std::malloc(capacity);
+
+		if(!buffer)
+		{
+			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::read_file, function std::malloc failed");
+
+			if(std::fclose(file) == EOF)
 			{
-				report_system_error("CPP_Utils::read_file", "fopen", (std::int64_t)errno);
-
-				return nullptr;
+				report_system_error("CPP_Utils::read_file", "fclose", (std::int64_t)errno);
 			}
 
-			else
+			return nullptr;
+		}
+
+		bool failed = false;
+		bool eof_found = false;
+
+		std::clearerr(file);
+
+		while(!failed && !eof_found)
+		{
+			if(size == capacity)
 			{
-				if(std::fseek(file, 0L, SEEK_END))
+				if(capacity > (static_cast<std::size_t>(-1) - 1u) / 2u)
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::read_file, function fseek failed");
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::read_file, the file is too big");
 
-					if(std::fclose(file) == EOF)
-					{
-						report_system_error("CPP_Utils::read_file", "fclose", (std::int64_t)errno);
-					}
-
-					return nullptr;
+					failed = true;
 				}
 
 				else
 				{
-					const long int size = std::ftell(file);
+					char *const resized = (char *)std::realloc(buffer, capacity * 2u);
 
-					if(size < 0L)
+					if(!resized)
 					{
-						report_system_error("CPP_Utils::read_file", "ftell", (std::int64_t)errno);
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::read_file, function std::realloc failed");
 
-						if(std::fclose(file) == EOF)
-						{
-							report_system_error("CPP_Utils::read_file", "fclose", (std::int64_t)errno);
-						}
-
-						return nullptr;
-					}
-
-					else if(size == LONG_MAX)
-					{
-						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::read_file, the file is too big");
-
-						if(std::fclose(file) == EOF)
-						{
-							report_system_error("CPP_Utils::read_file", "fclose", (std::int64_t)errno);
-						}
-
-						return nullptr;
+						failed = true;
 					}
 
 					else
 					{
-						const std::size_t file_size = (std::size_t)size;
-						char *const buffer = (char *)std::malloc(file_size + 1u);
-
-						if(!buffer)
-						{
-							CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::read_file, function std::malloc failed");
-
-							if(std::fclose(file) == EOF)
-							{
-								report_system_error("CPP_Utils::read_file", "fclose", (std::int64_t)errno);
-							}
-
-							return nullptr;
-						}
-
-						else
-						{
-							if(std::fseek(file, 0L, SEEK_SET))
-							{
-								CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::read_file, function fseek failed");
-
-								std::free(buffer);
-
-								if(std::fclose(file) == EOF)
-								{
-									report_system_error("CPP_Utils::read_file", "fclose", (std::int64_t)errno);
-								}
-
-								return nullptr;
-							}
-
-							std::clearerr(file);
-
-							if(std::fread((void *)buffer, 1u, file_size, file) != file_size)
-							{
-								CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::read_file, function fread failed");
-
-								std::free(buffer);
-
-								if(std::fclose(file) == EOF)
-								{
-									report_system_error("CPP_Utils::read_file", "fclose", (std::int64_t)errno);
-								}
-
-								return nullptr;
-							}
-
-							buffer[file_size] = '\0';
-
-							if(std::fclose(file) == EOF)
-							{
-								report_system_error("CPP_Utils::read_file", "fclose", (std::int64_t)errno);
-
-								std::free(buffer);
-
-								return nullptr;
-							}
-						}
-
-						return buffer;
+						buffer = resized;
+						capacity *= 2u;
 					}
 				}
 			}
+
+			if(!failed)
+			{
+				const std::size_t requested = capacity - size;
+				errno = 0;
+				const std::size_t bytes_read = std::fread(buffer + size, 1u, requested, file);
+
+				size += bytes_read;
+
+				if(std::ferror(file))
+				{
+					report_system_error("CPP_Utils::read_file", "std::fread", (std::int64_t)errno);
+
+					failed = true;
+				}
+
+				else if(bytes_read < requested)
+				{
+					eof_found = true;
+				}
+			}
 		}
+
+		errno = 0;
+
+		if(std::fclose(file) == EOF)
+		{
+			report_system_error("CPP_Utils::read_file", "std::fclose", (std::int64_t)errno);
+
+			failed = true;
+		}
+
+		if(failed)
+		{
+			std::free(buffer);
+
+			return nullptr;
+		}
+
+		buffer[size] = '\0';
+
+		return buffer;
 	}
 
 	char *CPP_Utils::string_write
@@ -1320,6 +1950,64 @@ namespace CPP_Utils
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, the element_size == 0u || element_size > 8u");
 
 			return nullptr;
+		}
+
+		else if(type == TYPE_CHARACTER)
+		{
+			if(element_size != 1u)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, the element_size is invalid");
+
+				return nullptr;
+			}
+
+			char character = '\0';
+			std::memcpy(&character, value, sizeof(character));
+			char *const output = (char *)std::malloc(std::strlen(prefix) + 2u);
+
+			if(!output)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, function std::malloc failed");
+
+				return nullptr;
+			}
+
+			std::sprintf(output, "%s%c", prefix, character);
+
+			return output;
+		}
+
+		else if(type == TYPE_STRING || type == TYPE_CHARACTER_POINTER)
+		{
+			if(element_size != sizeof(char *))
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, the element_size is invalid");
+
+				return nullptr;
+			}
+
+			const char *string_value = nullptr;
+			std::memcpy(&string_value, value, sizeof(string_value));
+
+			if(!string_value)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, the string value is a null pointer");
+
+				return nullptr;
+			}
+
+			char *const output = (char *)std::malloc(std::strlen(prefix) + std::strlen(string_value) + 1u);
+
+			if(!output)
+			{
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, function std::malloc failed");
+
+				return nullptr;
+			}
+
+			std::sprintf(output, "%s%s", prefix, string_value);
+
+			return output;
 		}
 
 		else if(type == TYPE_UNSIGNED_INTEGER)
@@ -1461,15 +2149,12 @@ namespace CPP_Utils
 		{
 			if(element_size == 4u || element_size == 8u)
 			{
-				const double type_value = (element_size == 4u) ? (double)*(const float *)value : *(const double *)value;
-				double adjusted_value = type_value;
-				std::size_t integer_size = 1u;
-				std::size_t dot_size = 1u;
-				std::uint64_t temporary_value;
+				double type_value = 0.0;
+				double adjusted_value = 0.0;
 
-				if(float_precision > 15u)
+				if(float_precision > PRECISION_MAXIMUM_RECOMMENDED)
 				{
-					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, the float_precision is higher than 15u");
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, the float_precision is higher than PRECISION_MAXIMUM_RECOMMENDED");
 
 					return nullptr;
 				}
@@ -1479,6 +2164,19 @@ namespace CPP_Utils
 					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, the float_rounding_mode is invalid");
 
 					return nullptr;
+				}
+
+				if(element_size == 4u)
+				{
+					float exact_value = 0.0f;
+
+					std::memcpy(&exact_value, value, sizeof(exact_value));
+					type_value = (double)exact_value;
+				}
+
+				else
+				{
+					std::memcpy(&type_value, value, sizeof(type_value));
 				}
 
 				if(float_rounding_mode == FLOAT_ROUNDING_MODE_NONE)
@@ -1507,16 +2205,6 @@ namespace CPP_Utils
 					adjusted_value = std::floor(type_value * scale) / scale;
 				}
 
-				if(float_precision == 0u)
-				{
-					dot_size = 0u;
-				}
-
-				if(std::signbit(type_value))
-				{
-					integer_size++;
-				}
-
 				const double absolute_value = (adjusted_value < 0.0) ? -adjusted_value : adjusted_value;
 
 				if(!(absolute_value < 18446744073709551616.0))
@@ -1526,15 +2214,16 @@ namespace CPP_Utils
 					return nullptr;
 				}
 
-				temporary_value = (std::uint64_t)absolute_value;
+				const int required_size = std::snprintf(nullptr, 0u, "%s%.*f", prefix, (signed int)float_precision, adjusted_value);
 
-				while(temporary_value >= 10u)
+				if(required_size < 0)
 				{
-					temporary_value /= 10u;
-					integer_size++;
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::string_write, function std::snprintf failed");
+
+					return nullptr;
 				}
 
-				char *const output = (char *)std::malloc(std::strlen(prefix) + integer_size + dot_size + (std::size_t)float_precision + 1u);
+				char *const output = (char *)std::malloc((std::size_t)required_size + 1u);
 
 				if(!output)
 				{
@@ -1543,7 +2232,7 @@ namespace CPP_Utils
 					return nullptr;
 				}
 
-				std::sprintf(output, "%s%.*f", prefix, (signed int)float_precision, adjusted_value);
+				std::snprintf(output, (std::size_t)required_size + 1u, "%s%.*f", prefix, (signed int)float_precision, adjusted_value);
 
 				return output;
 			}

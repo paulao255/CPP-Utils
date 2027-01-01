@@ -1,3 +1,6 @@
+#if defined(__linux__) && !defined(_FILE_OFFSET_BITS)
+#define _FILE_OFFSET_BITS 64
+#endif
 #ifndef CPP_UTILS_COMPILE
 #include "../include/Crypto-Utils.hpp"
 #include "../include/CPP-Utils.hpp"
@@ -21,10 +24,187 @@
 #include <openssl/kdf.h>
 #include <openssl/params.h>
 #include <openssl/rand.h>
+#if defined(_WIN32) || defined(_WIN64)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#ifndef O_NOFOLLOW
+#define O_NOFOLLOW 0
+#endif
+#endif
 
 namespace CPP_Utils
 {
-	
+	static std::FILE *open_file_native
+	(
+		const std::filesystem::path &path,
+		const char *const mode
+	)
+	{
+#if defined(_WIN32) || defined(_WIN64)
+		wchar_t wide_mode[8] = {};
+		std::size_t index = 0u;
+
+		while(mode[index] && index < 7u)
+		{
+			wide_mode[index] = (wchar_t)mode[index];
+			index++;
+		}
+
+		return std::fopen(path.native().c_str(), wide_mode);
+#else
+		return std::fopen(path.c_str(), mode);
+#endif
+	}
+
+	static std::FILE *open_exclusive_temporary_file
+	(
+		const std::filesystem::path &path,
+		std::int64_t *const error_code
+	)
+	{
+#if defined(_WIN32) || defined(_WIN64)
+		HANDLE handle = CreateFileW
+		(
+			path.native().c_str(),
+			GENERIC_READ | GENERIC_WRITE,
+			0u,
+			nullptr,
+			CREATE_NEW,
+			FILE_ATTRIBUTE_NORMAL,
+			nullptr
+		);
+
+		if(handle == INVALID_HANDLE_VALUE)
+		{
+			*error_code = (std::int64_t)GetLastError();
+
+			return nullptr;
+		}
+
+		const int descriptor = _open_osfhandle((intptr_t)handle, _O_RDWR | _O_BINARY);
+
+		if(descriptor == -1)
+		{
+			const std::int64_t last_error = (std::int64_t)errno;
+
+			CloseHandle(handle);
+			*error_code = last_error;
+
+			return nullptr;
+		}
+
+		std::FILE *file = _fdopen(descriptor, "w+b");
+
+		if(!file)
+		{
+			const std::int64_t last_error = (std::int64_t)errno;
+
+			_close(descriptor);
+			*error_code = last_error;
+
+			return nullptr;
+		}
+
+		if(_chmod(path.native().c_str(), _S_IREAD | _S_IWRITE) != 0)
+		{
+			const std::int64_t last_error = (std::int64_t)errno;
+
+			std::fclose(file);
+			*error_code = last_error;
+
+			return nullptr;
+		}
+
+		return file;
+#else
+		errno = 0;
+		const int descriptor = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR);
+
+		if(descriptor == -1)
+		{
+			*error_code = (std::int64_t)errno;
+
+			return nullptr;
+		}
+
+		if(fchmod(descriptor, S_IRUSR | S_IWUSR) == -1)
+		{
+			const std::int64_t last_error = (std::int64_t)errno;
+
+			close(descriptor);
+			*error_code = last_error;
+
+			return nullptr;
+		}
+
+		std::FILE *file = fdopen(descriptor, "w+b");
+
+		if(!file)
+		{
+			const std::int64_t last_error = (std::int64_t)errno;
+
+			close(descriptor);
+			*error_code = last_error;
+
+			return nullptr;
+		}
+
+		return file;
+#endif
+	}
+
+	struct file_guard
+	{
+		std::FILE *file;
+
+		file_guard() : file(nullptr)
+		{
+		}
+
+		~file_guard()
+		{
+			if(file)
+			{
+				std::fclose(file);
+			}
+
+			return;
+		}
+
+		file_guard(const file_guard &) = delete;
+		file_guard &operator=(const file_guard &) = delete;
+	};
+
+	struct temporary_path_guard
+	{
+		std::string path;
+		bool armed;
+
+		temporary_path_guard() : path(), armed(false)
+		{
+		}
+
+		~temporary_path_guard()
+		{
+			if(armed)
+			{
+				std::error_code cleanup_error;
+				std::filesystem::remove(path, cleanup_error);
+			}
+
+			return;
+		}
+
+		temporary_path_guard(const temporary_path_guard &) = delete;
+		temporary_path_guard &operator=(const temporary_path_guard &) = delete;
+	};
+
 	std::mutex Crypto_Utils::global_mutex;
 
 	Crypto_Utils::Crypto_Utils()
@@ -36,72 +216,100 @@ namespace CPP_Utils
 		  hkdf_context(nullptr),
 		  initialization_succeeded(false)
 	{
-		std::lock_guard<std::mutex> lock(global_mutex);
+		const char *failed_call = nullptr;
+		std::int64_t reported_code = -1;
 
-		ERR_clear_error();
-
-		if(OPENSSL_init_crypto(OPENSSL_INIT_LOAD_CONFIG | OPENSSL_INIT_ADD_ALL_CIPHERS | OPENSSL_INIT_ADD_ALL_DIGESTS, nullptr) != 1)
 		{
-			report_system_error("CPP_Utils::Crypto_Utils::Crypto_Utils", "OPENSSL_init_crypto", (std::int64_t)ERR_get_error());
+			std::lock_guard<std::mutex> lock(global_mutex);
+
+			ERR_clear_error();
+
+			if(OPENSSL_init_crypto(OPENSSL_INIT_LOAD_CONFIG | OPENSSL_INIT_ADD_ALL_CIPHERS | OPENSSL_INIT_ADD_ALL_DIGESTS, nullptr) != 1)
+			{
+				failed_call = "OPENSSL_init_crypto";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else
+			{
+				cipher_algorithm = EVP_CIPHER_fetch(nullptr, "AES-256-GCM-SIV", nullptr);
+
+				if(!cipher_algorithm)
+				{
+					failed_call = "EVP_CIPHER_fetch(AES-256-GCM-SIV)";
+					reported_code = (std::int64_t)ERR_get_error();
+				}
+			}
+
+			if(!failed_call)
+			{
+				cipher_context = EVP_CIPHER_CTX_new();
+
+				if(!cipher_context)
+				{
+					failed_call = "EVP_CIPHER_CTX_new";
+					reported_code = (std::int64_t)ERR_get_error();
+				}
+			}
+
+			if(!failed_call)
+			{
+				kdf = EVP_KDF_fetch(nullptr, "ARGON2ID", nullptr);
+
+				if(!kdf)
+				{
+					failed_call = "EVP_KDF_fetch(ARGON2ID)";
+					reported_code = (std::int64_t)ERR_get_error();
+				}
+			}
+
+			if(!failed_call)
+			{
+				kdf_context = EVP_KDF_CTX_new(kdf);
+
+				if(!kdf_context)
+				{
+					failed_call = "EVP_KDF_CTX_new(ARGON2ID)";
+					reported_code = (std::int64_t)ERR_get_error();
+				}
+			}
+
+			if(!failed_call)
+			{
+				hkdf = EVP_KDF_fetch(nullptr, "HKDF", nullptr);
+
+				if(!hkdf)
+				{
+					failed_call = "EVP_KDF_fetch(HKDF)";
+					reported_code = (std::int64_t)ERR_get_error();
+				}
+			}
+
+			if(!failed_call)
+			{
+				hkdf_context = EVP_KDF_CTX_new(hkdf);
+
+				if(!hkdf_context)
+				{
+					failed_call = "EVP_KDF_CTX_new(HKDF)";
+					reported_code = (std::int64_t)ERR_get_error();
+				}
+			}
+
+			while(ERR_get_error() != 0ul)
+			{
+			}
+
+			ERR_clear_error();
+		}
+
+		if(failed_call)
+		{
+			report_system_error("CPP_Utils::Crypto_Utils::Crypto_Utils", failed_call, reported_code);
 
 			return;
 		}
 
-		cipher_algorithm = EVP_CIPHER_fetch(nullptr, "AES-256-GCM-SIV", nullptr);
-
-		if(!cipher_algorithm)
-		{
-			report_system_error("CPP_Utils::Crypto_Utils::Crypto_Utils", "EVP_CIPHER_fetch(AES-256-GCM-SIV)", (std::int64_t)ERR_get_error());
-
-			return;
-		}
-
-		cipher_context = EVP_CIPHER_CTX_new();
-
-		if(!cipher_context)
-		{
-			report_system_error("CPP_Utils::Crypto_Utils::Crypto_Utils", "EVP_CIPHER_CTX_new", (std::int64_t)ERR_get_error());
-
-			return;
-		}
-
-		kdf = EVP_KDF_fetch(nullptr, "ARGON2ID", nullptr);
-
-		if(!kdf)
-		{
-			report_system_error("CPP_Utils::Crypto_Utils::Crypto_Utils", "EVP_KDF_fetch(ARGON2ID)", (std::int64_t)ERR_get_error());
-
-			return;
-		}
-
-		kdf_context = EVP_KDF_CTX_new(kdf);
-
-		if(!kdf_context)
-		{
-			report_system_error("CPP_Utils::Crypto_Utils::Crypto_Utils", "EVP_KDF_CTX_new(ARGON2ID)", (std::int64_t)ERR_get_error());
-
-			return;
-		}
-
-		hkdf = EVP_KDF_fetch(nullptr, "HKDF", nullptr);
-
-		if(!hkdf)
-		{
-			report_system_error("CPP_Utils::Crypto_Utils::Crypto_Utils", "EVP_KDF_fetch(HKDF)", (std::int64_t)ERR_get_error());
-
-			return;
-		}
-
-		hkdf_context = EVP_KDF_CTX_new(hkdf);
-
-		if(!hkdf_context)
-		{
-			report_system_error("CPP_Utils::Crypto_Utils::Crypto_Utils", "EVP_KDF_CTX_new(HKDF)", (std::int64_t)ERR_get_error());
-
-			return;
-		}
-
-		ERR_clear_error();
 		initialization_succeeded = true;
 
 		return;
@@ -257,15 +465,29 @@ namespace CPP_Utils
 
 		else
 		{
-			std::lock_guard<std::mutex> lock(global_mutex);
+			std::int64_t reported_code = -1;
+			bool failed = false;
 
-			ERR_clear_error();
-
-			if(RAND_priv_bytes(buffer, static_cast<int>(size)) != 1)
 			{
-				const unsigned long error_code = ERR_get_error();
-				const std::int64_t reported_code = (error_code != 0ul) ? (std::int64_t)error_code : -1;
+				std::lock_guard<std::mutex> lock(global_mutex);
 
+				ERR_clear_error();
+
+				if(RAND_priv_bytes(buffer, static_cast<int>(size)) != 1)
+				{
+					const unsigned long error_code = ERR_get_error();
+
+					reported_code = (error_code != 0ul) ? (std::int64_t)error_code : -1;
+					failed = true;
+				}
+
+				while(ERR_get_error() != 0ul)
+				{
+				}
+			}
+
+			if(failed)
+			{
 				report_system_error("CPP_Utils::Crypto_Utils::random_bytes", "RAND_priv_bytes", reported_code);
 
 				return true;
@@ -392,8 +614,6 @@ namespace CPP_Utils
 		std::uint8_t *const key
 	)
 	{
-		std::scoped_lock lock(mutex, global_mutex);
-
 		if(!kdf_context)
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::derive_argon2id_key, the KDF context is a null pointer");
@@ -415,25 +635,35 @@ namespace CPP_Utils
 			OSSL_PARAM_construct_end()
 		};
 
-		ERR_clear_error();
+		std::int64_t reported_code = -1;
+		bool failed = false;
 
-		if(EVP_KDF_derive(kdf_context, key, KEY_SIZE, params) != 1)
 		{
-			const unsigned long error_code = ERR_get_error();
+			std::scoped_lock lock(mutex, global_mutex);
 
-			report_system_error
-			(
-				function_name,
-				"EVP_KDF_derive(ARGON2ID)",
-				(error_code != 0ul) ? (std::int64_t)error_code : -1
-			);
+			ERR_clear_error();
+
+			if(EVP_KDF_derive(kdf_context, key, KEY_SIZE, params) != 1)
+			{
+				const unsigned long error_code = ERR_get_error();
+
+				reported_code = (error_code != 0ul) ? (std::int64_t)error_code : -1;
+				failed = true;
+			}
+
+			while(ERR_get_error() != 0ul)
+			{
+			}
+		}
+
+		if(failed)
+		{
+			report_system_error(function_name, "EVP_KDF_derive(ARGON2ID)", reported_code);
 
 			OPENSSL_cleanse(key, KEY_SIZE);
 
 			return true;
 		}
-
-		ERR_clear_error();
 
 		return false;
 	}
@@ -446,8 +676,6 @@ namespace CPP_Utils
 		std::uint8_t *const output
 	)
 	{
-		std::scoped_lock lock(mutex, global_mutex);
-
 		if(!hkdf_context)
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::derive_hkdf_key, the HKDF context is a null pointer");
@@ -472,25 +700,35 @@ namespace CPP_Utils
 			OSSL_PARAM_construct_end()
 		};
 
-		ERR_clear_error();
+		std::int64_t reported_code = -1;
+		bool failed = false;
 
-		if(EVP_KDF_derive(hkdf_context, output, KEY_SIZE, params) != 1)
 		{
-			const unsigned long error_code = ERR_get_error();
+			std::scoped_lock lock(mutex, global_mutex);
 
-			report_system_error
-			(
-				function_name,
-				"EVP_KDF_derive(HKDF)",
-				(error_code != 0ul) ? (std::int64_t)error_code : -1
-			);
+			ERR_clear_error();
+
+			if(EVP_KDF_derive(hkdf_context, output, KEY_SIZE, params) != 1)
+			{
+				const unsigned long error_code = ERR_get_error();
+
+				reported_code = (error_code != 0ul) ? (std::int64_t)error_code : -1;
+				failed = true;
+			}
+
+			while(ERR_get_error() != 0ul)
+			{
+			}
+		}
+
+		if(failed)
+		{
+			report_system_error(function_name, "EVP_KDF_derive(HKDF)", reported_code);
 
 			OPENSSL_cleanse(output, KEY_SIZE);
 
 			return true;
 		}
-
-		ERR_clear_error();
 
 		return false;
 	}
@@ -535,26 +773,42 @@ namespace CPP_Utils
 		std::uint8_t *const commitment
 	)
 	{
-		std::lock_guard<std::mutex> lock(global_mutex);
 		std::uint8_t combined[KEY_SIZE + SALT_SIZE] = {};
 		unsigned int digest_size = 0u;
+		std::int64_t reported_code = -1;
+		bool failed = false;
 
-		ERR_clear_error();
 		std::memcpy(combined, file_key, KEY_SIZE);
 		std::memcpy(combined + KEY_SIZE, salt, SALT_SIZE);
 
-		const int result = EVP_Digest(combined, sizeof(combined), commitment, &digest_size, EVP_sha256(), nullptr);
+		{
+			std::lock_guard<std::mutex> lock(global_mutex);
+
+			ERR_clear_error();
+
+			const int result = EVP_Digest(combined, sizeof(combined), commitment, &digest_size, EVP_sha256(), nullptr);
+
+			if(result != 1 || digest_size != COMMITMENT_SIZE)
+			{
+				const unsigned long error_code = ERR_get_error();
+
+				reported_code = (error_code != 0ul) ? (std::int64_t)error_code : -1;
+				failed = true;
+			}
+
+			while(ERR_get_error() != 0ul)
+			{
+			}
+		}
 
 		OPENSSL_cleanse(combined, sizeof(combined));
 
-		if(result != 1 || digest_size != COMMITMENT_SIZE)
+		if(failed)
 		{
-			report_system_error(function_name, "EVP_Digest(SHA256)", (std::int64_t)ERR_get_error());
+			report_system_error(function_name, "EVP_Digest(SHA256)", reported_code);
 
 			return true;
 		}
-
-		ERR_clear_error();
 
 		return false;
 	}
@@ -625,32 +879,46 @@ namespace CPP_Utils
 		std::uint8_t *const mac
 	)
 	{
-		std::scoped_lock lock(mutex, global_mutex);
 		const std::uint8_t zero_nonce[NONCE_SIZE] = {};
 		std::uint8_t dummy = 0u;
 		int length = 0;
 		int final_length = 0;
+		const char *failed_call = nullptr;
+		std::int64_t reported_code = -1;
 
-		if(EVP_CIPHER_CTX_reset(cipher_context) != 1 ||
-			EVP_EncryptInit_ex(cipher_context, cipher_algorithm, nullptr, nullptr, nullptr) != 1 ||
-			EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_IVLEN, (int)NONCE_SIZE, nullptr) != 1 ||
-			EVP_EncryptInit_ex(cipher_context, nullptr, nullptr, header_key, zero_nonce) != 1)
 		{
-			report_system_error(function_name, "EVP_EncryptInit_ex(header)", (std::int64_t)ERR_get_error());
+			std::scoped_lock lock(mutex, global_mutex);
+
+			ERR_clear_error();
+
+			if(EVP_CIPHER_CTX_reset(cipher_context) != 1 ||
+				EVP_EncryptInit_ex(cipher_context, cipher_algorithm, nullptr, nullptr, nullptr) != 1 ||
+				EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_IVLEN, (int)NONCE_SIZE, nullptr) != 1 ||
+				EVP_EncryptInit_ex(cipher_context, nullptr, nullptr, header_key, zero_nonce) != 1)
+			{
+				failed_call = "EVP_EncryptInit_ex(header)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else if(EVP_EncryptUpdate(cipher_context, nullptr, &length, header, (int)HEADER_SIZE) != 1 ||
+				EVP_EncryptFinal_ex(cipher_context, &dummy, &final_length) != 1 ||
+				EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_GET_TAG, (int)MAC_SIZE, mac) != 1)
+			{
+				failed_call = "EVP_EncryptFinal_ex(header)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			while(ERR_get_error() != 0ul)
+			{
+			}
+		}
+
+		if(failed_call)
+		{
+			report_system_error(function_name, failed_call, reported_code);
 
 			return true;
 		}
-
-		if(EVP_EncryptUpdate(cipher_context, nullptr, &length, header, (int)HEADER_SIZE) != 1 ||
-			EVP_EncryptFinal_ex(cipher_context, &dummy, &final_length) != 1 ||
-			EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_GET_TAG, (int)MAC_SIZE, mac) != 1)
-		{
-			report_system_error(function_name, "EVP_EncryptFinal_ex(header)", (std::int64_t)ERR_get_error());
-
-			return true;
-		}
-
-		ERR_clear_error();
 
 		return false;
 	}
@@ -663,32 +931,53 @@ namespace CPP_Utils
 		const std::uint8_t *const mac
 	)
 	{
-		std::scoped_lock lock(mutex, global_mutex);
 		const std::uint8_t zero_nonce[NONCE_SIZE] = {};
 		std::uint8_t dummy = 0u;
 		int length = 0;
 		int final_length = 0;
+		const char *failed_call = nullptr;
+		std::int64_t reported_code = -1;
+		bool authentication_failed = false;
 
-		if(EVP_CIPHER_CTX_reset(cipher_context) != 1 ||
-			EVP_DecryptInit_ex(cipher_context, cipher_algorithm, nullptr, nullptr, nullptr) != 1 ||
-			EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_IVLEN, (int)NONCE_SIZE, nullptr) != 1 ||
-			EVP_DecryptInit_ex(cipher_context, nullptr, nullptr, header_key, zero_nonce) != 1 ||
-			EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_TAG, (int)MAC_SIZE, (void *)mac) != 1)
 		{
-			report_system_error(function_name, "EVP_DecryptInit_ex(header)", (std::int64_t)ERR_get_error());
+			std::scoped_lock lock(mutex, global_mutex);
+
+			ERR_clear_error();
+
+			if(EVP_CIPHER_CTX_reset(cipher_context) != 1 ||
+				EVP_DecryptInit_ex(cipher_context, cipher_algorithm, nullptr, nullptr, nullptr) != 1 ||
+				EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_IVLEN, (int)NONCE_SIZE, nullptr) != 1 ||
+				EVP_DecryptInit_ex(cipher_context, nullptr, nullptr, header_key, zero_nonce) != 1 ||
+				EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_TAG, (int)MAC_SIZE, (void *)mac) != 1)
+			{
+				failed_call = "EVP_DecryptInit_ex(header)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else if(EVP_DecryptUpdate(cipher_context, nullptr, &length, header, (int)HEADER_SIZE) != 1 ||
+				EVP_DecryptFinal_ex(cipher_context, &dummy, &final_length) != 1)
+			{
+				authentication_failed = true;
+			}
+
+			while(ERR_get_error() != 0ul)
+			{
+			}
+		}
+
+		if(failed_call)
+		{
+			report_system_error(function_name, failed_call, reported_code);
 
 			return true;
 		}
 
-		if(EVP_DecryptUpdate(cipher_context, nullptr, &length, header, (int)HEADER_SIZE) != 1 ||
-			EVP_DecryptFinal_ex(cipher_context, &dummy, &final_length) != 1)
+		if(authentication_failed)
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::verify_header_mac, authentication failed (wrong passphrase or corrupted header)");
 
 			return true;
 		}
-
-		ERR_clear_error();
 
 		return false;
 	}
@@ -722,6 +1011,7 @@ namespace CPP_Utils
 		const std::uint8_t *const header,
 		const std::uint8_t *const header_mac,
 		const std::uint32_t chunk_index,
+		const std::uint32_t record_size,
 		const std::uint8_t is_eof,
 		std::uint8_t *const aad
 	)
@@ -729,6 +1019,7 @@ namespace CPP_Utils
 		std::memcpy(aad, header, HEADER_SIZE);
 		std::memcpy(aad + HEADER_SIZE, header_mac, MAC_SIZE);
 		write_u32_le(aad + HEADER_WITH_MAC_SIZE, chunk_index);
+		write_u32_le(aad + HEADER_WITH_MAC_SIZE + 4u, record_size);
 		aad[AAD_SIZE - 1u] = is_eof ? 1u : 0u;
 
 		return;
@@ -745,43 +1036,55 @@ namespace CPP_Utils
 		std::uint8_t *const output
 	)
 	{
-		std::scoped_lock lock(mutex, global_mutex);
 		int length = 0;
 		int final_length = 0;
+		const char *failed_call = nullptr;
+		std::int64_t reported_code = -1;
 
-		if(EVP_CIPHER_CTX_reset(cipher_context) != 1 ||
-			EVP_EncryptInit_ex(cipher_context, cipher_algorithm, nullptr, nullptr, nullptr) != 1 ||
-			EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_IVLEN, (int)NONCE_SIZE, nullptr) != 1 ||
-			EVP_EncryptInit_ex(cipher_context, nullptr, nullptr, file_key, nonce) != 1)
 		{
-			report_system_error(function_name, "EVP_EncryptInit_ex(chunk)", (std::int64_t)ERR_get_error());
+			std::scoped_lock lock(mutex, global_mutex);
+
+			ERR_clear_error();
+
+			if(EVP_CIPHER_CTX_reset(cipher_context) != 1 ||
+				EVP_EncryptInit_ex(cipher_context, cipher_algorithm, nullptr, nullptr, nullptr) != 1 ||
+				EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_IVLEN, (int)NONCE_SIZE, nullptr) != 1 ||
+				EVP_EncryptInit_ex(cipher_context, nullptr, nullptr, file_key, nonce) != 1)
+			{
+				failed_call = "EVP_EncryptInit_ex(chunk)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else if(EVP_EncryptUpdate(cipher_context, nullptr, &length, aad, (int)AAD_SIZE) != 1)
+			{
+				failed_call = "EVP_EncryptUpdate(AAD)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else if(plain_size > 0u && EVP_EncryptUpdate(cipher_context, output, &length, plain, (int)plain_size) != 1)
+			{
+				failed_call = "EVP_EncryptUpdate(chunk)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else if(EVP_EncryptFinal_ex(cipher_context, output + plain_size, &final_length) != 1 ||
+				EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_GET_TAG, (int)TAG_SIZE, output + plain_size) != 1)
+			{
+				failed_call = "EVP_EncryptFinal_ex(chunk)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			while(ERR_get_error() != 0ul)
+			{
+			}
+		}
+
+		if(failed_call)
+		{
+			report_system_error(function_name, failed_call, reported_code);
 
 			return true;
 		}
-
-		if(EVP_EncryptUpdate(cipher_context, nullptr, &length, aad, (int)AAD_SIZE) != 1)
-		{
-			report_system_error(function_name, "EVP_EncryptUpdate(AAD)", (std::int64_t)ERR_get_error());
-
-			return true;
-		}
-
-		if(plain_size > 0u && EVP_EncryptUpdate(cipher_context, output, &length, plain, (int)plain_size) != 1)
-		{
-			report_system_error(function_name, "EVP_EncryptUpdate(chunk)", (std::int64_t)ERR_get_error());
-
-			return true;
-		}
-
-		if(EVP_EncryptFinal_ex(cipher_context, output + plain_size, &final_length) != 1 ||
-			EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_GET_TAG, (int)TAG_SIZE, output + plain_size) != 1)
-		{
-			report_system_error(function_name, "EVP_EncryptFinal_ex(chunk)", (std::int64_t)ERR_get_error());
-
-			return true;
-		}
-
-		ERR_clear_error();
 
 		return false;
 	}
@@ -797,45 +1100,64 @@ namespace CPP_Utils
 		std::uint8_t *const output
 	)
 	{
-		std::scoped_lock lock(mutex, global_mutex);
 		const std::size_t plaintext_size = cipher_size - TAG_SIZE;
 		std::uint8_t dummy = 0u;
 		int length = 0;
 		int final_length = 0;
+		const char *failed_call = nullptr;
+		std::int64_t reported_code = -1;
+		bool authentication_failed = false;
 
-		if(EVP_CIPHER_CTX_reset(cipher_context) != 1 ||
-			EVP_DecryptInit_ex(cipher_context, cipher_algorithm, nullptr, nullptr, nullptr) != 1 ||
-			EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_IVLEN, (int)NONCE_SIZE, nullptr) != 1 ||
-			EVP_DecryptInit_ex(cipher_context, nullptr, nullptr, file_key, nonce) != 1 ||
-			EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_TAG, (int)TAG_SIZE, (void *)(cipher + plaintext_size)) != 1)
 		{
-			report_system_error(function_name, "EVP_DecryptInit_ex(chunk)", (std::int64_t)ERR_get_error());
+			std::scoped_lock lock(mutex, global_mutex);
+
+			ERR_clear_error();
+
+			if(EVP_CIPHER_CTX_reset(cipher_context) != 1 ||
+				EVP_DecryptInit_ex(cipher_context, cipher_algorithm, nullptr, nullptr, nullptr) != 1 ||
+				EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_IVLEN, (int)NONCE_SIZE, nullptr) != 1 ||
+				EVP_DecryptInit_ex(cipher_context, nullptr, nullptr, file_key, nonce) != 1 ||
+				EVP_CIPHER_CTX_ctrl(cipher_context, EVP_CTRL_AEAD_SET_TAG, (int)TAG_SIZE, (void *)(cipher + plaintext_size)) != 1)
+			{
+				failed_call = "EVP_DecryptInit_ex(chunk)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else if(EVP_DecryptUpdate(cipher_context, nullptr, &length, aad, (int)AAD_SIZE) != 1)
+			{
+				failed_call = "EVP_DecryptUpdate(AAD)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else if(plaintext_size > 0u && EVP_DecryptUpdate(cipher_context, output, &length, cipher, (int)plaintext_size) != 1)
+			{
+				failed_call = "EVP_DecryptUpdate(chunk)";
+				reported_code = (std::int64_t)ERR_get_error();
+			}
+
+			else if(EVP_DecryptFinal_ex(cipher_context, output ? (output + plaintext_size) : &dummy, &final_length) != 1)
+			{
+				authentication_failed = true;
+			}
+
+			while(ERR_get_error() != 0ul)
+			{
+			}
+		}
+
+		if(failed_call)
+		{
+			report_system_error(function_name, failed_call, reported_code);
 
 			return true;
 		}
 
-		if(EVP_DecryptUpdate(cipher_context, nullptr, &length, aad, (int)AAD_SIZE) != 1)
-		{
-			report_system_error(function_name, "EVP_DecryptUpdate(AAD)", (std::int64_t)ERR_get_error());
-
-			return true;
-		}
-
-		if(plaintext_size > 0u && EVP_DecryptUpdate(cipher_context, output, &length, cipher, (int)plaintext_size) != 1)
-		{
-			report_system_error(function_name, "EVP_DecryptUpdate(chunk)", (std::int64_t)ERR_get_error());
-
-			return true;
-		}
-
-		if(EVP_DecryptFinal_ex(cipher_context, output ? (output + plaintext_size) : &dummy, &final_length) != 1)
+		if(authentication_failed)
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_chunk, authentication failed (wrong passphrase or corrupted data)");
 
 			return true;
 		}
-
-		ERR_clear_error();
 
 		return false;
 	}
@@ -871,35 +1193,54 @@ namespace CPP_Utils
 		const char *const target_path
 	)
 	{
-		std::error_code error;
-		std::filesystem::rename(temporary_path, target_path, error);
+		const std::filesystem::path target(target_path);
+		std::error_code status_error;
+		const std::filesystem::file_status target_status = std::filesystem::symlink_status(target, status_error);
+		std::filesystem::perms original_permissions = std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+		bool has_original_permissions = false;
 
-		if(error)
+		if(!status_error && std::filesystem::exists(target_status))
 		{
-			std::error_code exists_error;
-			const bool destination_exists = std::filesystem::exists(target_path, exists_error);
-
-			if(!exists_error && destination_exists)
-			{
-				std::error_code remove_error;
-				std::filesystem::remove(target_path, remove_error);
-
-				if(!remove_error)
-				{
-					error.clear();
-					std::filesystem::rename(temporary_path, target_path, error);
-				}
-			}
+			original_permissions = target_status.permissions();
+			has_original_permissions = true;
 		}
 
-		if(error)
+		std::int64_t replace_error = 0;
+
+#if defined(_WIN32) || defined(_WIN64)
+		if(!MoveFileExW(std::filesystem::path(temporary_path).native().c_str(), target.native().c_str(), MOVEFILE_REPLACE_EXISTING))
 		{
-			report_system_error(function_name, "std::filesystem::rename", (std::int64_t)error.value());
+			replace_error = (std::int64_t)GetLastError();
+		}
+#else
+		std::error_code rename_error;
+		std::filesystem::rename(temporary_path, target, rename_error);
+
+		if(rename_error)
+		{
+			replace_error = (std::int64_t)rename_error.value();
+		}
+#endif
+
+		if(replace_error)
+		{
+			report_system_error(function_name, "atomic replace", replace_error);
 
 			std::error_code cleanup_error;
 			std::filesystem::remove(temporary_path, cleanup_error);
 
 			return true;
+		}
+
+		if(has_original_permissions)
+		{
+			std::error_code permission_error;
+			std::filesystem::permissions(target, original_permissions, std::filesystem::perm_options::replace, permission_error);
+
+			if(permission_error)
+			{
+				report_system_error(function_name, "std::filesystem::permissions", (std::int64_t)permission_error.value());
+			}
 		}
 
 		return false;
@@ -947,9 +1288,11 @@ namespace CPP_Utils
 		}
 
 		errno = 0;
-		std::FILE *const input = std::fopen(file, "rb");
+		file_guard input_guard;
 
-		if(!input)
+		input_guard.file = open_file_native(input_path, "rb");
+
+		if(!input_guard.file)
 		{
 			report_system_error(function_name, "std::fopen(input)", (std::int64_t)errno);
 
@@ -957,40 +1300,48 @@ namespace CPP_Utils
 		}
 
 		errno = 0;
+#if defined(_WIN32) || defined(_WIN64)
+		const int seek_end_result = _fseeki64(input_guard.file, 0LL, SEEK_END);
+#else
+		const int seek_end_result = fseeko(input_guard.file, 0, SEEK_END);
+#endif
 
-		if(std::fseek(input, 0L, SEEK_END) != 0)
+		if(seek_end_result != 0)
 		{
-			report_system_error(function_name, "std::fseek(input)", (std::int64_t)errno);
-
-			std::fclose(input);
+			report_system_error(function_name, "fseeko(input)", (std::int64_t)errno);
 
 			return true;
 		}
 
-		const long int file_end = std::ftell(input);
+#if defined(_WIN32) || defined(_WIN64)
+		const std::int64_t file_end = _ftelli64(input_guard.file);
+#else
+		const std::int64_t file_end = (std::int64_t)ftello(input_guard.file);
+#endif
 
-		if(file_end < 0L)
+		if(file_end < 0)
 		{
-			report_system_error(function_name, "std::ftell(input)", (std::int64_t)errno);
-
-			std::fclose(input);
+			report_system_error(function_name, "ftello(input)", (std::int64_t)errno);
 
 			return true;
 		}
 
 		errno = 0;
+#if defined(_WIN32) || defined(_WIN64)
+		const int seek_set_result = _fseeki64(input_guard.file, 0LL, SEEK_SET);
+#else
+		const int seek_set_result = fseeko(input_guard.file, 0, SEEK_SET);
+#endif
 
-		if(std::fseek(input, 0L, SEEK_SET) != 0)
+		if(seek_set_result != 0)
 		{
-			report_system_error(function_name, "std::fseek(input)", (std::int64_t)errno);
-
-			std::fclose(input);
+			report_system_error(function_name, "fseeko(input)", (std::int64_t)errno);
 
 			return true;
 		}
 
 		const std::uint64_t original_size = (std::uint64_t)file_end;
-		const std::string output_path = std::string(file) + EXTENSION;
+		const std::string output_path = input_path.string() + EXTENSION;
 		std::uint8_t salt[SALT_SIZE] = {};
 		std::uint8_t base_nonce[NONCE_SIZE] = {};
 		std::uint8_t header[HEADER_SIZE] = {};
@@ -1003,7 +1354,6 @@ namespace CPP_Utils
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_file, function random_bytes failed");
 
-			std::fclose(input);
 
 			return true;
 		}
@@ -1011,7 +1361,6 @@ namespace CPP_Utils
 		if(derive_keys(function_name, passphrase, salt, file_key, header_key) ||
 			compute_key_commitment(function_name, file_key, salt, commitment))
 		{
-			std::fclose(input);
 			OPENSSL_cleanse(file_key, sizeof(file_key));
 			OPENSSL_cleanse(header_key, sizeof(header_key));
 
@@ -1022,7 +1371,6 @@ namespace CPP_Utils
 
 		if(compute_header_mac(function_name, header_key, header, header_mac))
 		{
-			std::fclose(input);
 			OPENSSL_cleanse(file_key, sizeof(file_key));
 			OPENSSL_cleanse(header_key, sizeof(header_key));
 
@@ -1033,23 +1381,27 @@ namespace CPP_Utils
 
 		if(temporary_path.empty())
 		{
-			std::fclose(input);
 			OPENSSL_cleanse(file_key, sizeof(file_key));
 			OPENSSL_cleanse(header_key, sizeof(header_key));
 
 			return true;
 		}
 
-		errno = 0;
-		std::FILE *const output = std::fopen(temporary_path.c_str(), "wb");
+		temporary_path_guard temp_guard;
 
-		if(!output)
+		temp_guard.path = temporary_path;
+		temp_guard.armed = true;
+
+		std::int64_t open_error = 0;
+		file_guard output_guard;
+
+		output_guard.file = open_exclusive_temporary_file(std::filesystem::path(temporary_path), &open_error);
+
+		if(!output_guard.file)
 		{
-			report_system_error(function_name, "std::fopen(output)", (std::int64_t)errno);
+			report_system_error(function_name, "open(output)", open_error);
 
-			std::fclose(input);
-			std::error_code cleanup_error;
-			std::filesystem::remove(temporary_path, cleanup_error);
+			temp_guard.armed = false;
 			OPENSSL_cleanse(file_key, sizeof(file_key));
 			OPENSSL_cleanse(header_key, sizeof(header_key));
 
@@ -1059,32 +1411,35 @@ namespace CPP_Utils
 		std::uint8_t plain[CHUNK_SIZE] = {};
 		std::uint8_t cipher[CHUNK_SIZE + TAG_SIZE] = {};
 		std::uint32_t chunk_index = 0u;
+		std::uint64_t remaining = original_size;
 		bool failed = false;
-		bool has_more = true;
 
-		if(std::fwrite(header, 1u, HEADER_SIZE, output) != HEADER_SIZE ||
-			std::fwrite(header_mac, 1u, MAC_SIZE, output) != MAC_SIZE)
+		if(std::fwrite(header, 1u, HEADER_SIZE, output_guard.file) != HEADER_SIZE ||
+			std::fwrite(header_mac, 1u, MAC_SIZE, output_guard.file) != MAC_SIZE)
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_file, function std::fwrite failed for header");
 
 			failed = true;
 		}
 
-		while(!failed && has_more)
+		while(!failed && remaining > 0u)
 		{
+			const std::size_t to_read = (std::size_t)std::min<std::uint64_t>(CHUNK_SIZE, remaining);
 			errno = 0;
-			const std::size_t read_bytes = std::fread(plain, 1u, CHUNK_SIZE, input);
+			const std::size_t read_bytes = std::fread(plain, 1u, to_read, input_guard.file);
 
-			if(std::ferror(input))
+			if(std::ferror(input_guard.file))
 			{
 				report_system_error(function_name, "std::fread", (std::int64_t)errno);
 
 				failed = true;
 			}
 
-			else if(read_bytes == 0u)
+			else if(read_bytes != to_read)
 			{
-				has_more = false;
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_file, the input file changed while reading");
+
+				failed = true;
 			}
 
 			else if(chunk_index == MAX_CHUNKS)
@@ -1096,23 +1451,21 @@ namespace CPP_Utils
 
 			else
 			{
-				if(read_bytes < CHUNK_SIZE)
-				{
-					std::memset(plain + read_bytes, 0, CHUNK_SIZE - read_bytes);
-				}
-
 				std::uint8_t nonce[NONCE_SIZE] = {};
 				std::uint8_t aad[AAD_SIZE] = {};
+				std::uint8_t prefix[RECORD_PREFIX_SIZE] = {};
 
+				write_u32_le(prefix, (std::uint32_t)read_bytes);
 				make_chunk_nonce(base_nonce, chunk_index, nonce);
-				build_chunk_aad(header, header_mac, chunk_index, 0u, aad);
+				build_chunk_aad(header, header_mac, chunk_index, (std::uint32_t)read_bytes, 0u, aad);
 
-				if(encrypt_chunk(function_name, file_key, nonce, aad, plain, CHUNK_SIZE, cipher))
+				if(encrypt_chunk(function_name, file_key, nonce, aad, plain, read_bytes, cipher))
 				{
 					failed = true;
 				}
 
-				else if(std::fwrite(cipher, 1u, CHUNK_SIZE + TAG_SIZE, output) != CHUNK_SIZE + TAG_SIZE)
+				else if(std::fwrite(prefix, 1u, RECORD_PREFIX_SIZE, output_guard.file) != RECORD_PREFIX_SIZE ||
+					std::fwrite(cipher, 1u, read_bytes + TAG_SIZE, output_guard.file) != read_bytes + TAG_SIZE)
 				{
 					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_file, function std::fwrite failed for chunk");
 
@@ -1122,7 +1475,8 @@ namespace CPP_Utils
 				else
 				{
 					chunk_index++;
-					has_more = (read_bytes == CHUNK_SIZE);
+					remaining -= read_bytes;
+					OPENSSL_cleanse(plain, read_bytes);
 				}
 			}
 		}
@@ -1132,16 +1486,18 @@ namespace CPP_Utils
 			std::uint8_t nonce[NONCE_SIZE] = {};
 			std::uint8_t aad[AAD_SIZE] = {};
 			std::uint8_t eof_tag[TAG_SIZE] = {};
+			std::uint8_t prefix[RECORD_PREFIX_SIZE] = {0u, 0u, 0u, 0u};
 
 			make_chunk_nonce(base_nonce, chunk_index, nonce);
-			build_chunk_aad(header, header_mac, chunk_index, 1u, aad);
+			build_chunk_aad(header, header_mac, chunk_index, 0u, 1u, aad);
 
 			if(encrypt_chunk(function_name, file_key, nonce, aad, nullptr, 0u, eof_tag))
 			{
 				failed = true;
 			}
 
-			else if(std::fwrite(eof_tag, 1u, TAG_SIZE, output) != TAG_SIZE)
+			else if(std::fwrite(prefix, 1u, RECORD_PREFIX_SIZE, output_guard.file) != RECORD_PREFIX_SIZE ||
+				std::fwrite(eof_tag, 1u, TAG_SIZE, output_guard.file) != TAG_SIZE)
 			{
 				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_file, function std::fwrite failed for EOF tag");
 
@@ -1153,21 +1509,25 @@ namespace CPP_Utils
 
 		errno = 0;
 
-		if(std::fclose(input) == EOF)
+		if(std::fclose(input_guard.file) == EOF)
 		{
 			report_system_error(function_name, "std::fclose(input)", (std::int64_t)errno);
 
 			failed = true;
 		}
 
+		input_guard.file = nullptr;
+
 		errno = 0;
 
-		if(std::fclose(output) == EOF)
+		if(std::fclose(output_guard.file) == EOF)
 		{
 			report_system_error(function_name, "std::fclose(output)", (std::int64_t)errno);
 
 			failed = true;
 		}
+
+		output_guard.file = nullptr;
 
 		OPENSSL_cleanse(salt, sizeof(salt));
 		OPENSSL_cleanse(base_nonce, sizeof(base_nonce));
@@ -1178,11 +1538,10 @@ namespace CPP_Utils
 
 		if(failed)
 		{
-			std::error_code cleanup_error;
-			std::filesystem::remove(temporary_path, cleanup_error);
-
 			return true;
 		}
+
+		temp_guard.armed = false;
 
 		return finalize_temporary_file(function_name, temporary_path, output_path.c_str());
 	}
@@ -1247,9 +1606,11 @@ namespace CPP_Utils
 		}
 
 		errno = 0;
-		std::FILE *const input = std::fopen(file, "rb");
+		file_guard input_guard;
 
-		if(!input)
+		input_guard.file = open_file_native(input_path, "rb");
+
+		if(!input_guard.file)
 		{
 			report_system_error(function_name, "std::fopen(input)", (std::int64_t)errno);
 
@@ -1263,8 +1624,8 @@ namespace CPP_Utils
 		std::uint8_t header_key[KEY_SIZE] = {};
 		bool failed = false;
 
-		if(std::fread(header, 1u, HEADER_SIZE, input) != HEADER_SIZE ||
-			std::fread(header_mac, 1u, MAC_SIZE, input) != MAC_SIZE)
+		if(std::fread(header, 1u, HEADER_SIZE, input_guard.file) != HEADER_SIZE ||
+			std::fread(header_mac, 1u, MAC_SIZE, input_guard.file) != MAC_SIZE)
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, the encrypted file is smaller than the header");
 
@@ -1300,7 +1661,6 @@ namespace CPP_Utils
 
 		if(failed)
 		{
-			std::fclose(input);
 			OPENSSL_cleanse(file_key, sizeof(file_key));
 			OPENSSL_cleanse(header_key, sizeof(header_key));
 
@@ -1311,23 +1671,27 @@ namespace CPP_Utils
 
 		if(temporary_path.empty())
 		{
-			std::fclose(input);
 			OPENSSL_cleanse(file_key, sizeof(file_key));
 			OPENSSL_cleanse(header_key, sizeof(header_key));
 
 			return true;
 		}
 
-		errno = 0;
-		std::FILE *const output = std::fopen(temporary_path.c_str(), "wb");
+		temporary_path_guard temp_guard;
 
-		if(!output)
+		temp_guard.path = temporary_path;
+		temp_guard.armed = true;
+
+		std::int64_t open_error = 0;
+		file_guard output_guard;
+
+		output_guard.file = open_exclusive_temporary_file(std::filesystem::path(temporary_path), &open_error);
+
+		if(!output_guard.file)
 		{
-			report_system_error(function_name, "std::fopen(output)", (std::int64_t)errno);
+			report_system_error(function_name, "open(output)", open_error);
 
-			std::fclose(input);
-			std::error_code cleanup_error;
-			std::filesystem::remove(temporary_path, cleanup_error);
+			temp_guard.armed = false;
 			OPENSSL_cleanse(file_key, sizeof(file_key));
 			OPENSSL_cleanse(header_key, sizeof(header_key));
 
@@ -1343,41 +1707,75 @@ namespace CPP_Utils
 
 		while(!failed && !eof_found)
 		{
+			std::uint8_t prefix[RECORD_PREFIX_SIZE] = {};
 			errno = 0;
-			const std::size_t bytes_read = std::fread(cipher, 1u, CHUNK_SIZE + TAG_SIZE, input);
+			const std::size_t prefix_read = std::fread(prefix, 1u, RECORD_PREFIX_SIZE, input_guard.file);
 
-			if(std::ferror(input))
+			if(std::ferror(input_guard.file))
 			{
 				report_system_error(function_name, "std::fread", (std::int64_t)errno);
 
 				failed = true;
 			}
 
-			else if(bytes_read != CHUNK_SIZE + TAG_SIZE && bytes_read != TAG_SIZE)
+			else if(prefix_read != RECORD_PREFIX_SIZE)
 			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, truncated chunk or missing EOF chunk");
-
-				failed = true;
-			}
-
-			else if(chunk_index == MAX_CHUNKS)
-			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, too many chunks in the encrypted file");
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, truncated record prefix or missing EOF chunk");
 
 				failed = true;
 			}
 
 			else
 			{
-				const bool is_eof = (bytes_read == TAG_SIZE);
-				std::uint8_t nonce[NONCE_SIZE] = {};
-				std::uint8_t aad[AAD_SIZE] = {};
+				const std::uint32_t record_size = read_u32_le(prefix);
+				const bool is_eof = (record_size == 0u);
 
-				make_chunk_nonce(header + NONCE_OFFSET, chunk_index, nonce);
-				build_chunk_aad(header, header_mac, chunk_index, is_eof ? 1u : 0u, aad);
+				if(!is_eof && record_size > CHUNK_SIZE)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, invalid record size");
+
+					failed = true;
+				}
+
+				else if(!is_eof && chunk_index == MAX_CHUNKS)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, too many chunks in the encrypted file");
+
+					failed = true;
+				}
+
+				else
+				{
+					const std::size_t expected_bytes = (std::size_t)record_size + TAG_SIZE;
+					errno = 0;
+					const std::size_t bytes_read = std::fread(cipher, 1u, expected_bytes, input_guard.file);
+
+					if(std::ferror(input_guard.file))
+					{
+						report_system_error(function_name, "std::fread", (std::int64_t)errno);
+
+						failed = true;
+					}
+
+					else if(bytes_read != expected_bytes)
+					{
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, truncated chunk or missing EOF tag");
+
+						failed = true;
+					}
+
+					else
+					{
+						const std::size_t plain_size = (std::size_t)record_size;
+						std::uint8_t nonce[NONCE_SIZE] = {};
+						std::uint8_t aad[AAD_SIZE] = {};
+
+						make_chunk_nonce(header + NONCE_OFFSET, chunk_index, nonce);
+						build_chunk_aad(header, header_mac, chunk_index, record_size, is_eof ? 1u : 0u, aad);
 
 				if(decrypt_chunk(function_name, file_key, nonce, aad, cipher, bytes_read, plain))
 				{
+					OPENSSL_cleanse(plain, sizeof(plain));
 					failed = true;
 				}
 
@@ -1390,28 +1788,33 @@ namespace CPP_Utils
 						failed = true;
 					}
 
-					else if(std::fgetc(input) != EOF)
+					else
 					{
-						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, trailing data after the EOF chunk");
+						std::clearerr(input_guard.file);
+						const int trailing = std::fgetc(input_guard.file);
 
-						failed = true;
+						if(trailing != EOF || std::ferror(input_guard.file))
+						{
+							CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, trailing data after the EOF chunk");
+
+							failed = true;
+						}
 					}
 
 					eof_found = true;
 				}
 
-				else if(plaintext_total > original_size)
+				else if(plain_size > original_size - plaintext_total)
 				{
 					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, decrypted size exceeds the header");
 
+					OPENSSL_cleanse(plain, plain_size);
 					failed = true;
 				}
 
 				else
 				{
-					const std::size_t to_write = (std::size_t)std::min((std::uint64_t)CHUNK_SIZE, original_size - plaintext_total);
-
-					if(std::fwrite(plain, 1u, to_write, output) != to_write)
+					if(std::fwrite(plain, 1u, plain_size, output_guard.file) != plain_size)
 					{
 						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_file, function std::fwrite failed for chunk");
 
@@ -1420,11 +1823,15 @@ namespace CPP_Utils
 
 					else
 					{
-						plaintext_total += to_write;
+						plaintext_total += plain_size;
 						chunk_index++;
 					}
+
+					OPENSSL_cleanse(plain, plain_size);
+				}
 				}
 			}
+		}
 		}
 
 		if(!eof_found && !failed)
@@ -1436,21 +1843,25 @@ namespace CPP_Utils
 
 		errno = 0;
 
-		if(std::fclose(input) == EOF)
+		if(std::fclose(input_guard.file) == EOF)
 		{
 			report_system_error(function_name, "std::fclose(input)", (std::int64_t)errno);
 
 			failed = true;
 		}
 
+		input_guard.file = nullptr;
+
 		errno = 0;
 
-		if(std::fclose(output) == EOF)
+		if(std::fclose(output_guard.file) == EOF)
 		{
 			report_system_error(function_name, "std::fclose(output)", (std::int64_t)errno);
 
 			failed = true;
 		}
+
+		output_guard.file = nullptr;
 
 		OPENSSL_cleanse(header_mac, sizeof(header_mac));
 		OPENSSL_cleanse(file_key, sizeof(file_key));
@@ -1460,11 +1871,10 @@ namespace CPP_Utils
 
 		if(failed)
 		{
-			std::error_code cleanup_error;
-			std::filesystem::remove(temporary_path, cleanup_error);
-
 			return true;
 		}
+
+		temp_guard.armed = false;
 
 		return finalize_temporary_file(function_name, temporary_path, output_path.c_str());
 	}
@@ -1523,9 +1933,8 @@ namespace CPP_Utils
 			return nullptr;
 		}
 
-		constexpr std::size_t chunk_overhead = CHUNK_SIZE + TAG_SIZE;
-
-		if(data_chunks > (SIZE_MAX - HEADER_WITH_MAC_SIZE - TAG_SIZE - 1u) / chunk_overhead)
+		if(input_size > SIZE_MAX - HEADER_WITH_MAC_SIZE - RECORD_PREFIX_SIZE - TAG_SIZE - 1u ||
+			data_chunks > (SIZE_MAX - HEADER_WITH_MAC_SIZE - RECORD_PREFIX_SIZE - TAG_SIZE - 1u - input_size) / (RECORD_PREFIX_SIZE + TAG_SIZE))
 		{
 			CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::encrypt_memory, the input is too big");
 
@@ -1568,7 +1977,7 @@ namespace CPP_Utils
 				return nullptr;
 			}
 
-			const std::size_t total_size = HEADER_WITH_MAC_SIZE + data_chunks * chunk_overhead + TAG_SIZE;
+			const std::size_t total_size = HEADER_WITH_MAC_SIZE + input_size + (data_chunks + 1u) * (RECORD_PREFIX_SIZE + TAG_SIZE);
 			char *const output = (char *)std::malloc(total_size + 1u);
 
 			if(!output)
@@ -1598,7 +2007,8 @@ namespace CPP_Utils
 				std::memcpy(chunk_plain, input + (std::size_t)chunk_index * CHUNK_SIZE, plain_size);
 
 				make_chunk_nonce(base_nonce, chunk_index, nonce);
-				build_chunk_aad(header, header_mac, chunk_index, 0u, aad);
+				build_chunk_aad(header, header_mac, chunk_index, (std::uint32_t)plain_size, 0u, aad);
+				write_u32_le((std::uint8_t *)(output + offset), (std::uint32_t)plain_size);
 
 				if(encrypt_chunk
 				(
@@ -1607,8 +2017,8 @@ namespace CPP_Utils
 					nonce,
 					aad,
 					chunk_plain,
-					CHUNK_SIZE,
-					(std::uint8_t *)(output + offset)
+					plain_size,
+					(std::uint8_t *)(output + offset + RECORD_PREFIX_SIZE)
 				))
 				{
 					OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
@@ -1620,7 +2030,7 @@ namespace CPP_Utils
 				{
 					OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
 
-					offset += CHUNK_SIZE + TAG_SIZE;
+					offset += RECORD_PREFIX_SIZE + plain_size + TAG_SIZE;
 					chunk_index++;
 				}
 			}
@@ -1631,9 +2041,10 @@ namespace CPP_Utils
 				std::uint8_t aad[AAD_SIZE] = {};
 
 				make_chunk_nonce(base_nonce, chunk_index, nonce);
-				build_chunk_aad(header, header_mac, chunk_index, 1u, aad);
+				build_chunk_aad(header, header_mac, chunk_index, 0u, 1u, aad);
+				write_u32_le((std::uint8_t *)(output + offset), 0u);
 
-				if(encrypt_chunk(function_name, file_key, nonce, aad, nullptr, 0u, (std::uint8_t *)(output + offset)))
+				if(encrypt_chunk(function_name, file_key, nonce, aad, nullptr, 0u, (std::uint8_t *)(output + offset + RECORD_PREFIX_SIZE)))
 				{
 					failed = true;
 				}
@@ -1781,84 +2192,103 @@ namespace CPP_Utils
 
 		while(!failed && !eof_found)
 		{
-			const std::size_t remaining = input_size - offset;
-
-			const std::size_t take = std::min(remaining, CHUNK_SIZE + TAG_SIZE);
-
-			if(take != CHUNK_SIZE + TAG_SIZE && take != TAG_SIZE)
+			if(input_size - offset < RECORD_PREFIX_SIZE)
 			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, truncated chunk or missing EOF chunk");
-
-				failed = true;
-			}
-
-			else if(chunk_index == MAX_CHUNKS)
-			{
-				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, too many chunks in the input");
+				CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, truncated record prefix or missing EOF chunk");
 
 				failed = true;
 			}
 
 			else
 			{
-				const bool is_eof = (take == TAG_SIZE);
-				std::uint8_t chunk_plain[CHUNK_SIZE] = {};
-				std::uint8_t nonce[NONCE_SIZE] = {};
-				std::uint8_t aad[AAD_SIZE] = {};
+				const std::uint32_t record_size = read_u32_le(data + offset);
+				const bool is_eof = (record_size == 0u);
 
-				make_chunk_nonce(data + NONCE_OFFSET, chunk_index, nonce);
-				build_chunk_aad(data, data + HEADER_SIZE, chunk_index, is_eof ? 1u : 0u, aad);
-
-				if(decrypt_chunk
-				(
-					function_name,
-					file_key,
-					nonce,
-					aad,
-					data + offset,
-					take,
-					is_eof ? nullptr : chunk_plain
-				))
+				if(!is_eof && record_size > CHUNK_SIZE)
 				{
-					OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, invalid record size");
+
+					failed = true;
+				}
+
+				else if(!is_eof && chunk_index == MAX_CHUNKS)
+				{
+					CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, too many chunks in the input");
 
 					failed = true;
 				}
 
 				else
 				{
-					offset += take;
+					const std::size_t expected_bytes = RECORD_PREFIX_SIZE + (std::size_t)record_size + TAG_SIZE;
 
-					if(is_eof)
+					if(input_size - offset < expected_bytes)
 					{
-						if(plaintext_total != original_size)
-						{
-							CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, decrypted size does not match the header");
-
-							failed = true;
-						}
-
-						eof_found = true;
-					}
-
-					else if(plaintext_total > original_size)
-					{
-						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, decrypted size exceeds the header");
-
-						OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
+						CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, truncated chunk or missing EOF tag");
 
 						failed = true;
 					}
 
 					else
 					{
-						const std::size_t to_copy = std::min((std::uint64_t)CHUNK_SIZE, original_size - plaintext_total);
+						const std::size_t plain_size = (std::size_t)record_size;
+						std::uint8_t chunk_plain[CHUNK_SIZE] = {};
+						std::uint8_t nonce[NONCE_SIZE] = {};
+						std::uint8_t aad[AAD_SIZE] = {};
 
-						std::memcpy(output + plaintext_total, chunk_plain, to_copy);
-						OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
+						make_chunk_nonce(data + NONCE_OFFSET, chunk_index, nonce);
+						build_chunk_aad(data, data + HEADER_SIZE, chunk_index, record_size, is_eof ? 1u : 0u, aad);
 
-						plaintext_total += to_copy;
-						chunk_index++;
+						if(decrypt_chunk
+						(
+							function_name,
+							file_key,
+							nonce,
+							aad,
+							data + offset + RECORD_PREFIX_SIZE,
+							plain_size + TAG_SIZE,
+							is_eof ? nullptr : chunk_plain
+						))
+						{
+							OPENSSL_cleanse(chunk_plain, sizeof(chunk_plain));
+
+							failed = true;
+						}
+
+						else
+						{
+							offset += expected_bytes;
+
+							if(is_eof)
+							{
+								if(plaintext_total != original_size)
+								{
+									CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, decrypted size does not match the header");
+
+									failed = true;
+								}
+
+								eof_found = true;
+							}
+
+							else if(plain_size > original_size - plaintext_total)
+							{
+								CPP_UTILS_REPORT_ERROR("Error in function CPP_Utils::Crypto_Utils::decrypt_memory, decrypted size exceeds the header");
+
+								OPENSSL_cleanse(chunk_plain, plain_size);
+
+								failed = true;
+							}
+
+							else
+							{
+								std::memcpy(output + plaintext_total, chunk_plain, plain_size);
+								OPENSSL_cleanse(chunk_plain, plain_size);
+
+								plaintext_total += plain_size;
+								chunk_index++;
+							}
+						}
 					}
 				}
 			}
